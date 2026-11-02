@@ -81,65 +81,151 @@ class _PasswordResetRequestScreenState extends ConsumerState<PasswordResetReques
 
   @override
   Widget build(BuildContext context) {
-    return AppScaffold(
-      title: 'Forgot Password',
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+    return Scaffold(
+      backgroundColor: AppColors.surface,
+      body: SafeArea(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Enter your phone number and a short note. Your branch manager (or agency admin) '
-              'will reset your password and let you know.',
-              style: TextStyle(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-            if (_submitted) ...[
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.successContainer,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-                child: Text(_statusLine(_status ?? 'pending'), style: const TextStyle(color: AppColors.successStrong)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.sm, AppSpacing.xs, AppSpacing.lg, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: 'Back',
+                    onPressed: () => context.go('/login'),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'RUDRAYANI CRM',
+                          style: AppType.labelSm.copyWith(
+                            color: AppColors.secondary,
+                            letterSpacing: 1.2,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text('Forgot Password', style: AppType.headlineSm),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: AppSpacing.lg),
-              AppSecondaryButton(label: 'Back to Sign In', onPressed: () => context.go('/login')),
-            ] else
-              Form(
-                key: _formKey,
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.xl),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    AppFormField(
-                      label: 'Phone Number',
-                      controller: _phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      prefixIcon: const Icon(Icons.phone),
-                      validator: (v) {
-                        final value = v?.trim() ?? '';
-                        if (value.isEmpty) return 'Required';
-                        if (!phoneDigitsRegExp.hasMatch(value)) return 'Enter a valid phone number';
-                        return null;
-                      },
+                    Center(
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(AppRadius.xl),
+                          boxShadow: const [AppShadows.card],
+                        ),
+                        child: const Icon(Icons.lock_reset, color: AppColors.onPrimary, size: 28),
+                      ),
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    AppFormField(
-                      label: 'Message',
-                      hint: 'e.g. "Forgot my password, please reset it"',
-                      controller: _messageCtrl,
-                      maxLines: 3,
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                    Text(
+                      'Ask your manager to reset it',
+                      textAlign: TextAlign.center,
+                      style: AppType.titleMd,
                     ),
-                    if (_error != null) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      Text(_error!, style: const TextStyle(color: AppColors.error)),
-                    ],
-                    const SizedBox(height: AppSpacing.lg),
-                    AppPrimaryButton(label: 'Send Request', loading: _loading, onPressed: _loading ? null : _submit),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Enter your phone number and a short note. Your branch manager (or agency admin) will reset your password and let you know.',
+                      textAlign: TextAlign.center,
+                      style: AppType.bodyMd.copyWith(color: AppColors.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: AppSpacing.xl),
+                    if (_submitted)
+                      AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(AppSpacing.md),
+                              decoration: BoxDecoration(
+                                color: AppColors.successContainer,
+                                borderRadius: BorderRadius.circular(AppRadius.lg),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.check_circle, color: AppColors.successStrong, size: 20),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: Text(
+                                      _statusLine(_status ?? 'pending'),
+                                      style: AppType.bodyMd.copyWith(color: AppColors.successStrong),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.lg),
+                            AppPrimaryButton(
+                              label: 'Back to log in',
+                              icon: Icons.login,
+                              onPressed: () => context.go('/login'),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      AppCard(
+                        child: Form(
+                          key: _formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              AppFormField(
+                                label: 'Phone number',
+                                hint: '9820144819',
+                                controller: _phoneCtrl,
+                                keyboardType: TextInputType.phone,
+                                prefixIcon: const Icon(Icons.phone_outlined),
+                                validator: (v) {
+                                  final value = v?.trim() ?? '';
+                                  if (value.isEmpty) return 'Required';
+                                  if (!phoneDigitsRegExp.hasMatch(value)) return 'Enter a valid phone number';
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              AppFormField(
+                                label: 'Message',
+                                hint: 'Forgot my password, please reset it',
+                                controller: _messageCtrl,
+                                maxLines: 3,
+                                validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                              ),
+                              if (_error != null) ...[
+                                const SizedBox(height: AppSpacing.md),
+                                Text(_error!, style: AppType.bodyMd.copyWith(color: AppColors.error)),
+                              ],
+                              const SizedBox(height: AppSpacing.lg),
+                              AppPrimaryButton(
+                                label: 'Send request',
+                                icon: Icons.send,
+                                loading: _loading,
+                                onPressed: _loading ? null : _submit,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
+            ),
           ],
         ),
       ),

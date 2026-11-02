@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/auth/auth_provider.dart';
 import '../../core/models/account.dart';
@@ -11,9 +12,14 @@ import '../../core/theme/app_theme.dart';
 import '../../core/tracking/tracking_service.dart';
 import '../../core/ui/ui.dart';
 import '../../core/utils/friendly_error.dart';
+import '../../core/utils/money.dart' as money;
 import '../reminders/today_section.dart';
 import '../worklist/worklist_provider.dart';
 import 'today_provider.dart';
+
+final _dateHeading = DateFormat('EEEE, d MMM yyyy');
+final _shortDate = DateFormat('d MMM');
+final _clock = DateFormat('h:mm a');
 
 /// Exact once the first worked-today row has loaded onto the page -- the
 /// backend sorts worked rows strictly after unworked ones globally (§4.1:
@@ -34,6 +40,22 @@ int? workedCountFromLoaded(List<Account> items, int total) {
 /// undercount-in-progress otherwise, same caveat as the worked count.
 double collectedTodaySoFar(List<Account> items) =>
     items.fold(0.0, (sum, a) => sum + (a.collectedToday ?? 0));
+
+String _firstName(String? fullName) {
+  final name = (fullName ?? '').trim();
+  if (name.isEmpty) return 'Agent';
+  return name.split(RegExp(r'\s+')).first;
+}
+
+Color _bucketDot(String bucket) {
+  final key = bucket.toUpperCase();
+  if (key.contains('3') || key.contains('NPA') || key.contains('LOSS')) {
+    return AppColors.error;
+  }
+  if (key.contains('2')) return const Color(0xFFF59E0B);
+  if (key.contains('1')) return AppColors.warning;
+  return AppColors.secondary;
+}
 
 /// Phase 10 (§5.1, P7, P8): the field-agent home screen -- PTPs due
 /// (collapsible, highlighted) above a lazily-paginated, server-searched and
@@ -142,29 +164,19 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
 
     final auth = ref.watch(authProvider);
     final state = ref.watch(todayWorklistProvider);
-    final userName = auth.user?['full_name'] ?? 'Agent';
+    final userName = auth.user?['full_name'] as String? ?? 'Agent';
     final isBranchManager = auth.capabilities.contains('branch_manager');
     final scope = ref.watch(worklistScopeProvider);
     final filters = ref.watch(worklistFiltersProvider);
     final options = ref.watch(worklistFilterOptionsProvider);
+    final cluster = filters.branches.length == 1
+        ? filters.branches.first
+        : options.valueOrNull?.branches.length == 1
+            ? options.valueOrNull!.branches.first
+            : null;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Today', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            Text(userName, style: TextStyle(fontSize: 14, color: AppColors.onPrimary.withValues(alpha: 0.7))),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.read(todayWorklistProvider.notifier).refresh(),
-          ),
-          IconButton(icon: const Icon(Icons.logout), onPressed: () => _confirmLogout(context)),
-        ],
-      ),
+      backgroundColor: AppColors.surface,
       body: Column(
         children: [
           if (ref.watch(worklistIsStaleProvider))
@@ -178,151 +190,480 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 textAlign: TextAlign.center,
               ),
             ),
-          if (isBranchManager)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-              child: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'personal', label: Text('Personal')),
-                  ButtonSegment(value: 'team', label: Text('Team')),
-                ],
-                selected: {scope},
-                onSelectionChanged: (s) => ref.read(worklistScopeProvider.notifier).state = s.first,
-              ),
-            ),
-          // PTP Follow-ups (§5.1): TodaySection already builds a collapsible,
-          // count-badged strip with the stronger accent this section needs
-          // (heroMode) -- built in Phase 8 but never given a real call site
-          // until now (X6).
-          const TodaySection(heroMode: true),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-            child: Column(
-              children: [
-                TextField(
-                  controller: _searchCtrl,
-                  decoration: InputDecoration(
-                    hintText: 'Search by name, loan number or mobile…',
-                    prefixIcon: const Icon(Icons.search),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
-                  ),
-                  onChanged: _onSearchChanged,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                options.when(
-                  data: (opts) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // P6: customer branch is the primary filter.
-                      if (opts.branches.isNotEmpty)
-                        AppChipGroup<String>(
-                          multiSelect: true,
-                          options: [for (final b in opts.branches) AppChipOption(value: b, label: b)],
-                          selected: filters.branches.toSet(),
-                          onSelected: (b) {
-                            final next = List<String>.from(filters.branches);
-                            next.contains(b) ? next.remove(b) : next.add(b);
-                            _updateFilters(WorklistFilterSelection(branches: next, buckets: filters.buckets));
-                          },
-                        ),
-                      if (opts.buckets.isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        AppChipGroup<String>(
-                          multiSelect: true,
-                          options: [for (final b in opts.buckets) AppChipOption(value: b, label: b)],
-                          selected: filters.buckets.toSet(),
-                          onSelected: (b) {
-                            final next = List<String>.from(filters.buckets);
-                            next.contains(b) ? next.remove(b) : next.add(b);
-                            _updateFilters(WorklistFilterSelection(branches: filters.branches, buckets: next));
-                          },
-                        ),
-                      ],
-                    ],
-                  ),
-                  loading: () => const SizedBox.shrink(),
-                  error: (_, _) => const SizedBox.shrink(),
-                ),
-              ],
-            ),
-          ),
-          Expanded(child: _buildList(state, filters)),
+          Expanded(child: _buildScroll(state, filters, options, userName, cluster, isBranchManager, scope)),
         ],
       ),
     );
   }
 
-  Widget _buildList(TodayWorklistState state, WorklistFilterSelection filters) {
-    if (state.loading) return const Center(child: CircularProgressIndicator());
-    if (state.error != null) {
-      return AppErrorState(
-        message: 'Could not load your worklist.\n${friendlyError(state.error!)}',
-        onRetry: () => ref.read(todayWorklistProvider.notifier).refresh(),
-      );
+  Widget _buildScroll(
+    TodayWorklistState state,
+    WorklistFilterSelection filters,
+    AsyncValue<({List<String> branches, List<String> buckets})> options,
+    String userName,
+    String? cluster,
+    bool isBranchManager,
+    String scope,
+  ) {
+    return RefreshIndicator(
+      onRefresh: () => ref.read(todayWorklistProvider.notifier).refresh(),
+      child: CustomScrollView(
+        controller: _scrollCtrl,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0),
+              child: _Greeting(
+                name: _firstName(userName),
+                cluster: cluster,
+                onRefresh: () => ref.read(todayWorklistProvider.notifier).refresh(),
+                onLogout: () => _confirmLogout(context),
+              ),
+            ),
+          ),
+          if (isBranchManager)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0),
+                child: Row(
+                  children: [
+                    _ScopeChip(
+                      label: 'Personal',
+                      selected: scope == 'personal',
+                      onTap: () => ref.read(worklistScopeProvider.notifier).state = 'personal',
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    _ScopeChip(
+                      label: 'Team',
+                      selected: scope == 'team',
+                      onTap: () => ref.read(worklistScopeProvider.notifier).state = 'team',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SliverToBoxAdapter(child: TodaySection(heroMode: true)),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0),
+              child: _SearchField(controller: _searchCtrl, onChanged: _onSearchChanged),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: options.when(
+              data: (opts) => _FilterPills(
+                branches: opts.branches,
+                buckets: opts.buckets,
+                filters: filters,
+                total: state.total,
+                onAll: () => _updateFilters(const WorklistFilterSelection()),
+                onToggleBranch: (b) {
+                  final next = List<String>.from(filters.branches);
+                  next.contains(b) ? next.remove(b) : next.add(b);
+                  _updateFilters(WorklistFilterSelection(branches: next, buckets: filters.buckets));
+                },
+                onToggleBucket: (b) {
+                  final next = List<String>.from(filters.buckets);
+                  next.contains(b) ? next.remove(b) : next.add(b);
+                  _updateFilters(WorklistFilterSelection(branches: filters.branches, buckets: next));
+                },
+              ),
+              loading: () => const SizedBox.shrink(),
+              error: (_, _) => const SizedBox.shrink(),
+            ),
+          ),
+          ..._listSlivers(state, filters),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _listSlivers(TodayWorklistState state, WorklistFilterSelection filters) {
+    if (state.loading && state.items.isEmpty) {
+      return [
+        const SliverFillRemaining(
+          hasScrollBody: false,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+    if (state.error != null && state.items.isEmpty) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: AppErrorState(
+            message: 'Could not load your worklist.\n${friendlyError(state.error!)}',
+            onRetry: () => ref.read(todayWorklistProvider.notifier).refresh(),
+          ),
+        ),
+      ];
     }
     if (state.items.isEmpty) {
       final hasFilter = filters.branches.isNotEmpty || filters.buckets.isNotEmpty;
-      return AppEmptyState(
-        icon: Icons.people_outline,
-        message: 'No customers assigned today.',
-        hint: 'Pull down to refresh once new accounts land.',
-        action: hasFilter
-            ? TextButton(
-                onPressed: () => _updateFilters(const WorklistFilterSelection()),
-                child: const Text('Clear filters'),
-              )
-            : null,
-      );
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: AppEmptyState(
+            icon: Icons.people_outline,
+            message: 'No customers assigned today.',
+            hint: 'Pull down to refresh once new accounts land.',
+            action: hasFilter
+                ? TextButton(
+                    onPressed: () => _updateFilters(const WorklistFilterSelection()),
+                    child: const Text('Clear filters'),
+                  )
+                : null,
+          ),
+        ),
+      ];
     }
 
     final workedCount = workedCountFromLoaded(state.items, state.total);
-    return RefreshIndicator(
-      onRefresh: () => ref.read(todayWorklistProvider.notifier).refresh(),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    workedCount != null
-                        ? '$workedCount of ${state.total} worked · '
-                        : '${state.total} assigned · ',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppColors.textSecondary),
+    final pending = workedCount != null ? state.total - workedCount : null;
+    final collected = collectedTodaySoFar(state.items);
+
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.sm),
+          child: Row(
+            children: [
+              Text('Route priority', style: AppType.titleMd.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(width: AppSpacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                ),
+                child: Text(
+                  pending != null ? '$pending pending' : '${state.total} assigned',
+                  style: AppType.labelSm.copyWith(
+                    color: AppColors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0,
                   ),
                 ),
-                AppMoney(
-                  collectedTodaySoFar(state.items),
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: AppColors.successStrong,
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
+              ),
+              const Spacer(),
+              if (collected > 0)
                 Text(
-                  ' collected',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppColors.textSecondary),
+                  '${money.rupees(collected)} collected',
+                  style: AppType.labelSm.copyWith(
+                    color: AppColors.successStrong,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0,
+                  ),
                 ),
+            ],
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
+        sliver: SliverList.separated(
+          itemCount: state.items.length + (state.hasMore ? 1 : 0),
+          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
+          itemBuilder: (ctx, i) {
+            if (i >= state.items.length) {
+              return const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            return _TodayRow(account: state.items[i]);
+          },
+        ),
+      ),
+    ];
+  }
+}
+
+class _Greeting extends StatelessWidget {
+  final String name;
+  final String? cluster;
+  final VoidCallback onRefresh;
+  final VoidCallback onLogout;
+
+  const _Greeting({
+    required this.name,
+    required this.cluster,
+    required this.onRefresh,
+    required this.onLogout,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _dateHeading.format(DateTime.now()).toUpperCase(),
+                style: AppType.labelSm.copyWith(
+                  color: AppColors.onSurfaceVariant,
+                  letterSpacing: 0.8,
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.refresh, color: AppColors.onSurfaceVariant),
+              tooltip: 'Refresh',
+              visualDensity: VisualDensity.compact,
+              onPressed: onRefresh,
+            ),
+            IconButton(
+              icon: const Icon(Icons.logout, color: AppColors.onSurfaceVariant),
+              tooltip: 'Log out',
+              visualDensity: VisualDensity.compact,
+              onPressed: onLogout,
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(child: Text('Namaste, $name 👋', style: AppType.headlineMd)),
+            if (cluster != null)
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainer,
+                      borderRadius: BorderRadius.circular(AppRadius.full),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.my_location, size: 16, color: AppColors.secondary),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            cluster!,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.labelSm.copyWith(
+                              color: AppColors.onSurface,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ScopeChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ScopeChip({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(AppRadius.full),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.full),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Text(
+              label,
+              style: AppType.labelMd.copyWith(
+                color: selected ? AppColors.onPrimary : AppColors.onSurface,
+                letterSpacing: 0,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  const _SearchField({required this.controller, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      style: AppType.bodyMd,
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        hintText: 'Search borrower, mobile, or loan no.',
+        hintStyle: AppType.bodyMd.copyWith(color: AppColors.onSurfaceVariant),
+        prefixIcon: const Icon(Icons.search, color: AppColors.onSurfaceVariant, size: 22),
+        filled: true,
+        fillColor: AppColors.surfaceContainerLowest,
+        contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.xl),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.xl),
+          borderSide: BorderSide.none,
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.xl),
+          borderSide: const BorderSide(color: AppColors.brand, width: 2),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterPills extends StatelessWidget {
+  final List<String> branches;
+  final List<String> buckets;
+  final WorklistFilterSelection filters;
+  final int total;
+  final VoidCallback onAll;
+  final ValueChanged<String> onToggleBranch;
+  final ValueChanged<String> onToggleBucket;
+
+  const _FilterPills({
+    required this.branches,
+    required this.buckets,
+    required this.filters,
+    required this.total,
+    required this.onAll,
+    required this.onToggleBranch,
+    required this.onToggleBucket,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (branches.isEmpty && buckets.isEmpty) return const SizedBox.shrink();
+    final allSelected = filters.branches.isEmpty && filters.buckets.isEmpty;
+
+    return SizedBox(
+      height: 52,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
+        children: [
+          _Pill(
+            selected: allSelected,
+            onTap: onAll,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('All'),
+                if (total > 0) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: allSelected ? AppColors.primaryContainer : AppColors.surfaceContainer,
+                      borderRadius: BorderRadius.circular(AppRadius.full),
+                    ),
+                    child: Text(
+                      '$total',
+                      style: AppType.labelSm.copyWith(
+                        color: allSelected ? AppColors.onPrimaryContainer : AppColors.onSurfaceVariant,
+                        letterSpacing: 0,
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          Expanded(
-            child: ListView.builder(
-              controller: _scrollCtrl,
-              itemCount: state.items.length + (state.hasMore ? 1 : 0),
-              itemBuilder: (ctx, i) {
-                if (i >= state.items.length) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                return _TodayRow(account: state.items[i]);
-              },
+          for (final bucket in buckets) ...[
+            const SizedBox(width: AppSpacing.sm),
+            _Pill(
+              selected: filters.buckets.contains(bucket),
+              onTap: () => onToggleBucket(bucket),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: _bucketDot(bucket), shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(bucket),
+                ],
+              ),
+            ),
+          ],
+          for (final branch in branches) ...[
+            const SizedBox(width: AppSpacing.sm),
+            _Pill(
+              selected: filters.branches.contains(branch),
+              onTap: () => onToggleBranch(branch),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.near_me, size: 16),
+                  const SizedBox(width: 4),
+                  Text(branch),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  const _Pill({required this.selected, required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(AppRadius.full),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.full),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: DefaultTextStyle(
+              style: AppType.labelMd.copyWith(
+                color: selected ? AppColors.onPrimary : AppColors.onSurface,
+                letterSpacing: 0,
+              ),
+              child: IconTheme(
+                data: IconThemeData(
+                  size: 16,
+                  color: selected ? AppColors.onPrimary : AppColors.onSurfaceVariant,
+                ),
+                child: child,
+              ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -341,80 +682,475 @@ class _TodayRow extends StatelessWidget {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final worked = account.workedToday == true;
-    final hasPtp = account.ptpDate != null;
+  Future<void> _navigate(BuildContext context) async {
+    final address = account.address?.trim();
+    if (address == null || address.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No address on file for this customer')),
+      );
+      return;
+    }
+    final uri = Uri.parse('geo:0,0?q=${Uri.encodeComponent(address)}');
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No maps app available')),
+        );
+      }
+    }
+  }
+
+  bool get _worked => account.workedToday == true;
+  bool get _collected => (account.collectedToday ?? 0) > 0;
+
+  bool get _ptpDueToday {
+    if (account.ptpDate == null) return false;
     final today = DateTime.now();
     final todayDateOnly = DateTime(today.year, today.month, today.day);
-    final ptpDue = hasPtp && account.ptpDate!.isBefore(todayDateOnly.add(const Duration(days: 1)));
+    // Includes overdue PTPs so they stay visible on the route, matching
+    // the worklist's original "PTP today" chip.
+    return account.ptpDate!.isBefore(todayDateOnly.add(const Duration(days: 1)));
+  }
 
-    // P8: worked rows grey out -- muted text/icon colours throughout, not a
-    // literal Opacity() wrap (which would also fade the tap ripple).
-    final titleColor = worked ? AppColors.textSecondary : null;
-    final subtitleColor = worked ? AppColors.textTertiary : AppColors.textSecondary;
+  @override
+  Widget build(BuildContext context) {
+    if (_worked) return _workedCard(context);
+    return _activeCard(context);
+  }
 
-    return AppListRow(
-      onTap: () => context.push('/customer/${account.id}'),
-      leading: CircleAvatar(
-        backgroundColor: worked
-            ? AppColors.neutralContainer
-            : (ptpDue ? AppColors.warning : AppColors.primary),
-        child: Icon(
-          worked ? Icons.check : (ptpDue ? Icons.schedule : Icons.person),
-          color: worked ? AppColors.textSecondary : AppColors.onPrimary,
-          size: 20,
-        ),
+  Widget _activeCard(BuildContext context) {
+    final meta = [
+      if (account.companyName.isNotEmpty) account.companyName,
+      if ((account.product ?? '').isNotEmpty) account.product!,
+    ].join(' · ');
+    final bucketLabel = [
+      if ((account.bucket ?? '').isNotEmpty) account.bucket!,
+      if (account.dpd != null) '${account.dpd} DPD',
+    ].join(' · ');
+    final address = account.address?.trim();
+    final remark = account.lastRemark?.trim();
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(AppRadius.xxl),
+        boxShadow: const [AppShadows.card],
       ),
-      title: Text(
-        account.customerName,
-        style: TextStyle(fontWeight: FontWeight.bold, color: titleColor),
-      ),
-      subtitle: Column(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${account.loanNumber} · ${account.companyName}', style: TextStyle(color: subtitleColor)),
-          if (account.dueAmount != null)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(account.customerName, style: AppType.headlineSm.copyWith(fontWeight: FontWeight.w700)),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceContainer,
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
+                          ),
+                          child: Text(
+                            account.loanNumber,
+                            style: AppType.labelSm.copyWith(
+                              color: AppColors.onSurfaceVariant,
+                              fontFamily: 'monospace',
+                              letterSpacing: 0,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (meta.isNotEmpty || bucketLabel.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (meta.isNotEmpty)
+                            Text(meta, style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0)),
+                          if (bucketLabel.isNotEmpty) AppStatusChip.bucket(bucketLabel),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (account.dueAmount != null)
+                    Text(money.rupees(account.dueAmount), style: AppType.numeralLg),
+                  if (account.pos != null)
+                    Text(
+                      'POS: ${money.lakh(account.pos)}',
+                      style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          if (_ptpDueToday) ...[
+            const SizedBox(height: AppSpacing.md),
+            _PtpBanner(account: account),
+          ],
+          if (remark != null && remark.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            _RemarkNote(remark: remark, at: account.lastCallAt),
+          ],
+          if (address != null && address.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
             Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Text('Due: ', style: TextStyle(color: subtitleColor)),
-                AppMoney(account.dueAmount, style: TextStyle(color: subtitleColor, fontWeight: FontWeight.w600)),
+                Icon(
+                  account.product?.toLowerCase().contains('shop') == true
+                      ? Icons.storefront_outlined
+                      : Icons.location_on_outlined,
+                  size: 16,
+                  color: AppColors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    address,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+                  ),
+                ),
               ],
             ),
-          if (hasPtp)
-            Text(
-              'PTP due ${ptpDue ? "today" : "later"}',
-              style: TextStyle(color: worked ? subtitleColor : (ptpDue ? AppColors.warningStrong : AppColors.successStrong)),
-            ),
-          if (worked)
-            Text(
-              account.lastCallAt != null && account.lastCallAt!.toLocal().day == today.day
-                  ? 'Worked ✓ ${_time(account.lastCallAt!)}'
-                  : 'Worked ✓',
-              style: const TextStyle(color: AppColors.textTertiary),
-            ),
-        ],
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (account.mobileNumber.isNotEmpty)
-            IconButton(
-              icon: Icon(Icons.call, color: worked ? AppColors.textTertiary : AppColors.success),
-              tooltip: 'Call',
-              onPressed: () => _dial(context),
-            ),
-          Icon(Icons.chevron_right, color: worked ? AppColors.textTertiary : null),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              if (account.mobileNumber.isNotEmpty)
+                Expanded(
+                  child: _CardAction(
+                    icon: Icons.call_outlined,
+                    label: 'Call',
+                    onTap: () => _dial(context),
+                  ),
+                ),
+              if (account.mobileNumber.isNotEmpty) const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _CardAction(
+                  icon: Icons.directions_outlined,
+                  label: 'Visit',
+                  onTap: () => _navigate(context),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _CardAction(
+                  icon: Icons.payments_outlined,
+                  label: 'Collect',
+                  filled: true,
+                  onTap: () => context.push('/customer/${account.id}/field-visit'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _CardAction(
+                  icon: Icons.more_horiz,
+                  label: 'Details',
+                  onTap: () => context.push('/customer/${account.id}'),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 
-  String _time(DateTime dt) {
-    final local = dt.toLocal();
-    final h = local.hour.toString().padLeft(2, '0');
-    final m = local.minute.toString().padLeft(2, '0');
-    return '$h:$m';
+  Widget _workedCard(BuildContext context) {
+    return Material(
+      color: AppColors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AppRadius.xxl),
+      child: InkWell(
+        onTap: () => context.push('/customer/${account.id}'),
+        borderRadius: BorderRadius.circular(AppRadius.xxl),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              account.customerName,
+                              style: AppType.headlineSm.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceContainer,
+                                borderRadius: BorderRadius.circular(AppRadius.sm),
+                              ),
+                              child: Text(
+                                account.loanNumber,
+                                style: AppType.labelSm.copyWith(
+                                  color: AppColors.onSurfaceVariant,
+                                  fontFamily: 'monospace',
+                                  letterSpacing: 0,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (account.companyName.isNotEmpty || (account.product ?? '').isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              [
+                                if (account.companyName.isNotEmpty) account.companyName,
+                                if ((account.product ?? '').isNotEmpty) account.product!,
+                              ].join(' · '),
+                              style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (account.dueAmount != null)
+                        Text(
+                          money.rupees(account.dueAmount),
+                          style: AppType.numeralMd.copyWith(
+                            decoration: _collected ? TextDecoration.lineThrough : null,
+                            color: AppColors.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.secondaryContainer,
+                          borderRadius: BorderRadius.circular(AppRadius.full),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.check_circle, size: 14, color: AppColors.onSecondaryContainer),
+                            const SizedBox(width: 4),
+                            Text(
+                              _collected ? 'Settled' : 'Worked today',
+                              style: AppType.labelSm.copyWith(
+                                color: AppColors.onSecondaryContainer,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              if (_collected) ...[
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(AppRadius.xl),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.verified, size: 20, color: AppColors.secondary),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              account.lastCallAt != null
+                                  ? 'Collected ${money.rupees(account.collectedToday)} at ${_clock.format(account.lastCallAt!.toLocal())}'
+                                  : 'Collected ${money.rupees(account.collectedToday)}',
+                              style: AppType.bodyMd.copyWith(fontWeight: FontWeight.w500),
+                            ),
+                            if ((account.lastRemark ?? '').trim().isNotEmpty)
+                              Text(
+                                account.lastRemark!.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PtpBanner extends StatelessWidget {
+  final Account account;
+  const _PtpBanner({required this.account});
+
+  @override
+  Widget build(BuildContext context) {
+    final time = account.ptpDate!;
+    final today = DateTime.now();
+    final overdue = time.isBefore(DateTime(today.year, today.month, today.day));
+    final hasClock = time.hour != 0 || time.minute != 0;
+    final amount = account.ptpAmount;
+    final detail = [
+      if (amount != null) money.rupees(amount),
+      overdue ? 'promised earlier — still pending' : 'promised today',
+      if (hasClock) 'at ${_clock.format(time.toLocal())}',
+    ].join(' ');
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.ptpContainer,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.alarm_on, size: 18, color: AppColors.accent),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'PROMISE TO PAY CONFIRMED',
+                  style: AppType.labelSm.copyWith(
+                    color: AppColors.accent,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                Text(
+                  detail,
+                  style: AppType.bodyMd.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RemarkNote extends StatelessWidget {
+  final String remark;
+  final DateTime? at;
+  const _RemarkNote({required this.remark, this.at});
+
+  @override
+  Widget build(BuildContext context) {
+    final prefix = at != null ? 'Visited ${_shortDate.format(at!.toLocal())}: ' : '';
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.history_edu, size: 18, color: AppColors.secondary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  if (prefix.isNotEmpty)
+                    TextSpan(
+                      text: prefix,
+                      style: AppType.bodyMd.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  TextSpan(text: remark, style: AppType.bodyMd),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CardAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool filled;
+
+  const _CardAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.filled = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: filled ? AppColors.secondary : AppColors.surfaceContainer,
+      borderRadius: BorderRadius.circular(AppRadius.xl),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppDimens.tapTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 20, color: filled ? AppColors.onSecondary : AppColors.onSurface),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: AppType.labelSm.copyWith(
+                    color: filled ? AppColors.onSecondary : AppColors.onSurface,
+                    fontWeight: filled ? FontWeight.w700 : FontWeight.w500,
+                    letterSpacing: 0,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

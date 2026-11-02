@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui/ui.dart';
 
 /// Same-day (rolling 24h) owner-only remark edit -- mobile counterpart to
 /// web's EditRemarkModal. Distinct from web's correction-request flow
@@ -22,27 +23,52 @@ Future<void> showEditRemarkDialog(
   final result = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Edit remark'),
+      backgroundColor: AppColors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xxl)),
+      title: Text('Edit remark', style: AppType.headlineSm),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'You can only edit this within 24 hours of logging it. After that, use "Report an error" instead.',
-            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          Text(
+            'You can only edit this within 24 hours of logging it.',
+            style: AppType.bodyMd.copyWith(color: AppColors.onSurfaceVariant),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppSpacing.md),
           TextField(
             controller: controller,
             maxLines: 3,
             autofocus: true,
-            decoration: const InputDecoration(border: OutlineInputBorder()),
+            style: AppType.bodyLg,
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: AppColors.surfaceContainerLow,
+              hintText: 'Updated remark',
+            ),
           ),
         ],
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: AppDimens.tapTarget,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: AppPrimaryButton(
+                label: 'Save',
+                onPressed: () => Navigator.pop(ctx, true),
+              ),
+            ),
+          ],
+        ),
       ],
     ),
   );

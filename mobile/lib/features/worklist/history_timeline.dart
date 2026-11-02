@@ -163,144 +163,149 @@ class HistoryTimeline extends ConsumerWidget {
     final detail = ref.watch(customerDetailProvider(customerId));
     final currentUserId = ref.watch(authProvider).user?['id'] as String?;
 
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'History',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: AppColors.primary,
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.refresh, size: 18),
-                  onPressed: () =>
-                      ref.invalidate(customerDetailProvider(customerId)),
-                ),
-              ],
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        boxShadow: const [AppShadows.card],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.history_edu, size: 20, color: AppColors.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(child: Text('Collection trail', style: AppType.headlineSm)),
+              IconButton(
+                icon: const Icon(Icons.refresh, size: 18, color: AppColors.onSurfaceVariant),
+                onPressed: () => ref.invalidate(customerDetailProvider(customerId)),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          detail.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: LinearProgressIndicator(),
             ),
-            const Divider(),
-            // Track 7.1: Customer context header (due amount, EMI)
-            detail.maybeWhen(
-              data: (d) {
-                final dueAmount = d['due_amount'] as num?;
-                final emi = d['emi'] as num?;
-                if (dueAmount == null && emi == null) return const SizedBox.shrink();
+            error: (e, _) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'History unavailable offline',
+                style: AppType.bodyMd.copyWith(color: AppColors.textTertiary),
+              ),
+            ),
+            data: (d) {
+              final entries = _merge(d, currentUserId);
+              if (entries.isEmpty) {
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'No history yet',
+                    style: AppType.bodyMd.copyWith(color: AppColors.textTertiary),
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  for (final e in entries)
+                    _TrailItem(
+                      entry: e,
+                      onEdit: e.directEditText != null &&
+                              e.agentId != null &&
+                              e.agentId == currentUserId &&
+                              e.correctableRecordType != null &&
+                              e.recordId != null &&
+                              DateTime.now().difference(e.at).inHours < 24
+                          ? () => showEditRemarkDialog(
+                                context,
+                                ref,
+                                recordType: e.correctableRecordType!,
+                                recordId: e.recordId!,
+                                currentText: e.directEditText!,
+                                onSaved: () => ref.invalidate(customerDetailProvider(customerId)),
+                              )
+                          : null,
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TrailItem extends StatelessWidget {
+  final _HistoryEntry entry;
+  final VoidCallback? onEdit;
+
+  const _TrailItem({
+    required this.entry,
+    this.onEdit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(color: entry.color, shape: BoxShape.circle),
+            child: Icon(entry.icon, size: 16, color: AppColors.onPrimary),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      if (dueAmount != null) ...[
-                        Text(
-                          'Due: ${_rupee(dueAmount)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (emi != null) const SizedBox(width: 16),
-                      ],
-                      if (emi != null)
-                        Text(
-                          'EMI: ${_rupee(emi)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                      Expanded(
+                        child: Text(entry.title, style: AppType.labelMd.copyWith(color: entry.color, letterSpacing: 0).tabular),
+                      ),
+                      Text(
+                        _dateTime.format(entry.at.toLocal()),
+                        style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0).tabular,
+                      ),
                     ],
                   ),
-                );
-              },
-              orElse: () => const SizedBox.shrink(),
-            ),
-            const Divider(),
-            detail.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: LinearProgressIndicator(),
-              ),
-              error: (e, _) => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  'History unavailable offline',
-                  style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
-                ),
-              ),
-              data: (d) {
-                final entries = _merge(d, currentUserId);
-                if (entries.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      'No history yet',
-                      style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                  if (entry.subtitle != null && entry.subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(entry.subtitle!, style: AppType.bodyMd),
+                  ],
+                  if (entry.editedAt != null)
+                    Text(
+                      'Edited ${_dateTime.format(entry.editedAt!.toLocal())}',
+                      style: AppType.labelSm.copyWith(color: AppColors.textTertiary, letterSpacing: 0).tabular,
                     ),
-                  );
-                }
-                return Column(
-                  children: entries
-                      .map(
-                        (e) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(e.icon, size: 18, color: e.color),
-                          title: Text(
-                            e.title,
-                            style: const TextStyle(fontSize: 13).tabular,
-                          ),
-                          subtitle: Text(
-                            [
-                              _dateTime.format(e.at.toLocal()),
-                              if (e.editedAt != null) 'edited ${_dateTime.format(e.editedAt!.toLocal())}',
-                              if (e.subtitle != null && e.subtitle!.isNotEmpty)
-                                e.subtitle,
-                            ].join(' — '),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textTertiary,
-                            ).tabular,
-                          ),
-                          trailing: () {
-                            final canDirectEdit = e.directEditText != null &&
-                                e.agentId != null &&
-                                e.agentId == currentUserId &&
-                                DateTime.now().difference(e.at).inHours < 24;
-                            if (canDirectEdit) {
-                              return IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                tooltip: 'Edit remark',
-                                onPressed: () => showEditRemarkDialog(
-                                  context,
-                                  ref,
-                                  recordType: e.correctableRecordType!,
-                                  recordId: e.recordId!,
-                                  currentText: e.directEditText!,
-                                  onSaved: () => ref.invalidate(customerDetailProvider(customerId)),
-                                ),
-                              );
-                            }
-                            // Phase 13 (P1): correction requests are web-only
-                            // on mobile now.
-                            return null;
-                          }(),
-                        ),
-                      )
-                      .toList(),
-                );
-              },
+                  if (onEdit != null)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        tooltip: 'Edit remark',
+                        onPressed: onEdit,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

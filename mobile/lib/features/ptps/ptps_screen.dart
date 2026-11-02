@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/api/api_client.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/ui/ui.dart';
 import '../../core/utils/friendly_error.dart';
 import '../../core/utils/messaging.dart';
-import '../../core/widgets/state_views.dart';
 import '../../core/utils/parser.dart';
 import '../../core/utils/money.dart' as money;
 import '../worklist/worklist_provider.dart';
@@ -70,52 +70,62 @@ class PtpsScreen extends ConsumerWidget {
   Color _statusColor(String status) => switch (status) {
         'kept' => AppColors.success,
         'broken' => AppColors.error,
-        _ => AppColors.warning,
+        _ => AppColors.accent,
       };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ptps = ref.watch(ptpListProvider(customerId));
     final customerAsync = ref.watch(customerByIdProvider(customerId));
+    final borrower = customerAsync.valueOrNull?.customerName;
 
     return Scaffold(
+      backgroundColor: AppColors.surface,
       appBar: AppBar(
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.onPrimary,
-        title: Text(
-          customerAsync.maybeWhen(
-            data: (c) => 'PTPs — ${c.customerName}',
-            orElse: () => 'PTPs',
-          ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('PTPs', style: AppType.headlineSm),
+            if (borrower != null)
+              Text(
+                borrower,
+                style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+              ),
+          ],
         ),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh',
             onPressed: () => ref.invalidate(ptpListProvider(customerId)),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => showPtpFormSheet(context, ref, customerId: customerId),
+        backgroundColor: AppColors.primary,
+        foregroundColor: AppColors.onPrimary,
         icon: const Icon(Icons.add),
-        label: const Text('New PTP'),
+        label: Text('New PTP', style: AppType.labelLg.copyWith(color: AppColors.onPrimary)),
       ),
       body: ptps.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => ErrorState(
+        loading: () => const AppLoadingState(),
+        error: (e, _) => AppErrorState(
           message: 'Could not load PTPs.\n${friendlyError(e)}',
           onRetry: () => ref.invalidate(ptpListProvider(customerId)),
         ),
         data: (list) {
           if (list.isEmpty) {
-            return const EmptyState(
-              icon: Icons.calendar_today,
-              message: 'No PTPs for this customer — tap "New PTP" to record one',
+            return AppEmptyState(
+              icon: Icons.event_available_outlined,
+              message: 'No PTPs for this customer yet.',
+              hint: 'Tap New PTP to record a promise.',
             );
           }
-          return ListView.builder(
-            padding: const EdgeInsets.all(12),
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 96),
             itemCount: list.length,
+            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
             itemBuilder: (ctx, i) {
               final ptp = list[i];
               final status = ptp['status'] as String;
@@ -131,12 +141,13 @@ class PtpsScreen extends ConsumerWidget {
               final isOverdue = promised != null &&
                   status == 'pending' &&
                   promised.isBefore(todayDateOnly);
+              final color = _statusColor(status);
 
-              return Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              return Material(
+                color: AppColors.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(AppRadius.xl),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppRadius.xl),
                   onTap: status == 'pending'
                       ? () => showPtpFormSheet(
                             context,
@@ -146,49 +157,54 @@ class PtpsScreen extends ConsumerWidget {
                           )
                       : null,
                   child: Padding(
-                    padding: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(AppSpacing.md),
                     child: Row(
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                           decoration: BoxDecoration(
-                            color: _statusColor(status).withAlpha(25),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: _statusColor(status)),
+                            color: color.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(AppRadius.full),
                           ),
                           child: Text(
                             status.toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: _statusColor(status),
+                            style: AppType.labelSm.copyWith(
+                              color: color,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.4,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: AppSpacing.md),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (amount != null)
-                                Text(
-                                  _rupee(amount),
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16).tabular,
-                                ),
+                                Text(_rupee(amount), style: AppType.numeralMd),
                               if (promised != null)
                                 Text(
-                                  'Due: ${_date.format(promised)}${isOverdue ? ' ⚠ Overdue' : ''}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: isOverdue ? AppColors.error : AppColors.textTertiary,
+                                  isOverdue
+                                      ? 'Overdue · ${_date.format(promised)}'
+                                      : 'Due ${_date.format(promised)}',
+                                  style: AppType.labelSm.copyWith(
+                                    color: isOverdue ? AppColors.error : AppColors.onSurfaceVariant,
+                                    letterSpacing: 0,
                                   ).tabular,
                                 ),
                               if (ptp['mode'] != null)
-                                Text('Mode: ${ptp["mode"]}', style: const TextStyle(fontSize: 12)),
+                                Text(
+                                  '${ptp["mode"]}',
+                                  style: AppType.labelSm.copyWith(
+                                    color: AppColors.onSurfaceVariant,
+                                    letterSpacing: 0,
+                                  ),
+                                ),
                             ],
                           ),
                         ),
-                        if (status == 'pending') const Icon(Icons.chevron_right, color: AppColors.textTertiary),
+                        if (status == 'pending')
+                          const Icon(Icons.chevron_right, color: AppColors.textTertiary),
                       ],
                     ),
                   ),
@@ -213,6 +229,10 @@ Future<void> showPtpFormSheet(
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    backgroundColor: AppColors.surfaceContainerLowest,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+    ),
     builder: (_) => _PtpFormSheet(customerId: customerId, existing: existing),
   );
 }
@@ -334,64 +354,57 @@ class _PtpFormSheetState extends ConsumerState<_PtpFormSheet> {
       final amount = double.tryParse(_amountCtrl.text.replaceAll(',', ''));
       return SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.lg),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.check_circle, color: AppColors.success, size: 48),
-              const SizedBox(height: 8),
+              const AppSheetHandle(),
+              const SizedBox(height: AppSpacing.lg),
+              Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: const BoxDecoration(color: AppColors.successContainer, shape: BoxShape.circle),
+                  child: const Icon(Icons.check_circle, color: AppColors.successStrong, size: 32),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
               Text(
                 'PTP set for ${_date.formatted}',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                style: AppType.headlineSm,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: AppSpacing.lg),
               if (mobileNumber != null && mobileNumber.isNotEmpty) ...[
-                SizedBox(
-                  height: AppDimens.tapTarget,
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.chat),
-                    label: const Text('Confirm on WhatsApp'),
-                    onPressed: () => shareMessage(
-                      context,
-                      mobileNumber: mobileNumber,
-                      viaWhatsApp: true,
-                      message: 'Hi ${customer?.customerName ?? ''}, confirming your promise to pay '
-                          '${amount != null ? _rupee(amount) : ''} by ${_date.formatted}. '
-                          'Thank you — Rudrayani Fintech',
-                    ),
+                AppSecondaryButton(
+                  icon: Icons.chat,
+                  label: 'Confirm on WhatsApp',
+                  onPressed: () => shareMessage(
+                    context,
+                    mobileNumber: mobileNumber,
+                    viaWhatsApp: true,
+                    message: 'Hi ${customer?.customerName ?? ''}, confirming your promise to pay '
+                        '${amount != null ? _rupee(amount) : ''} by ${_date.formatted}. '
+                        'Thank you — Rudrayani Fintech',
                   ),
                 ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: AppDimens.tapTarget,
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.sms),
-                    label: const Text('Confirm via SMS'),
-                    onPressed: () => shareMessage(
-                      context,
-                      mobileNumber: mobileNumber,
-                      viaWhatsApp: false,
-                      message: 'Hi ${customer?.customerName ?? ''}, confirming your promise to pay '
-                          '${amount != null ? _rupee(amount) : ''} by ${_date.formatted}. '
-                          'Thank you — Rudrayani Fintech',
-                    ),
+                const SizedBox(height: AppSpacing.sm),
+                AppSecondaryButton(
+                  icon: Icons.sms,
+                  label: 'Confirm via SMS',
+                  onPressed: () => shareMessage(
+                    context,
+                    mobileNumber: mobileNumber,
+                    viaWhatsApp: false,
+                    message: 'Hi ${customer?.customerName ?? ''}, confirming your promise to pay '
+                        '${amount != null ? _rupee(amount) : ''} by ${_date.formatted}. '
+                        'Thank you — Rudrayani Fintech',
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.sm),
               ],
-              SizedBox(
-                height: AppDimens.tapTarget,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: AppColors.onPrimary,
-                  ),
-                  child: const Text('Done'),
-                ),
-              ),
+              AppPrimaryButton(label: 'Done', onPressed: () => Navigator.of(context).pop()),
             ],
           ),
         ),
@@ -400,98 +413,110 @@ class _PtpFormSheetState extends ConsumerState<_PtpFormSheet> {
     return SafeArea(
       child: Padding(
         padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: 20 + MediaQuery.of(context).viewInsets.bottom,
+          left: AppSpacing.lg,
+          right: AppSpacing.lg,
+          top: AppSpacing.md,
+          bottom: AppSpacing.lg + MediaQuery.of(context).viewInsets.bottom,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const AppSheetHandle(),
+            const SizedBox(height: AppSpacing.md),
             Text(
-              _isEdit ? 'Reschedule / Update PTP' : 'New Promise to Pay',
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              _isEdit ? 'Reschedule PTP' : 'New promise to pay',
+              style: AppType.headlineSm,
             ),
-            const SizedBox(height: 16),
-            TextField(
+            Text(
+              _isEdit ? 'Update promised amount or date' : 'Record a commitment for this borrower',
+              style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            AppFormField(
+              label: 'Promised amount',
+              hint: '₹',
               controller: _amountCtrl,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              style: const TextStyle().tabular,
-              decoration: const InputDecoration(
-                labelText: 'Promised Amount (₹) *',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.currency_rupee),
+              prefixIcon: const Icon(Icons.currency_rupee),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text('Promised date', style: AppType.labelLg),
+            const SizedBox(height: AppSpacing.xs),
+            Material(
+              color: AppColors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              child: InkWell(
+                onTap: _pickDate,
+                borderRadius: BorderRadius.circular(AppRadius.lg),
+                child: SizedBox(
+                  height: AppDimens.tapTarget,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.calendar_today, size: 20, color: AppColors.outline),
+                        const SizedBox(width: AppSpacing.md),
+                        Text(_date.formatted, style: AppType.bodyLg),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              readOnly: true,
-              controller: TextEditingController(text: _date.formatted),
-              decoration: const InputDecoration(
-                labelText: 'Promised Date *',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.calendar_today),
-              ),
-              onTap: _pickDate,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _mode,
-              decoration: const InputDecoration(
-                labelText: 'Mode (optional)',
-                border: OutlineInputBorder(),
-              ),
-              items: ['Cash', 'NEFT', 'RTGS', 'UPI', 'Cheque', 'DD']
-                  .map((m) => DropdownMenuItem(value: m, child: Text(m)))
-                  .toList(),
-              onChanged: (v) => setState(() => _mode = v),
+            const SizedBox(height: AppSpacing.md),
+            Text('Mode (optional)', style: AppType.labelLg),
+            const SizedBox(height: AppSpacing.xs),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final m in const ['Cash', 'UPI', 'NEFT', 'RTGS', 'Cheque', 'DD'])
+                  ChoiceChip(
+                    label: Text(m),
+                    selected: _mode == m,
+                    onSelected: (_) => setState(() => _mode = _mode == m ? null : m),
+                    selectedColor: AppColors.primarySurface,
+                    labelStyle: AppType.labelMd.copyWith(
+                      color: _mode == m ? AppColors.primary : AppColors.onSurfaceVariant,
+                      letterSpacing: 0,
+                    ),
+                  ),
+              ],
             ),
             if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: const TextStyle(color: AppColors.error)),
+              const SizedBox(height: AppSpacing.sm),
+              Text(_error!, style: AppType.bodyMd.copyWith(color: AppColors.error)),
             ],
-            const SizedBox(height: 16),
-            SizedBox(
-              height: AppDimens.tapTarget,
-              child: ElevatedButton(
-                onPressed: _saving ? null : _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: AppColors.onPrimary,
-                ),
-                child: _saving
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onPrimary),
-                      )
-                    : Text(_isEdit ? 'Save Changes' : 'Create PTP'),
-              ),
+            const SizedBox(height: AppSpacing.lg),
+            AppPrimaryButton(
+              label: _isEdit ? 'Save changes' : 'Create PTP',
+              loading: _saving,
+              onPressed: _saving ? null : _save,
             ),
             if (_isEdit) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.sm),
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: _saving ? null : () => _resolve('kept'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.success,
-                        minimumSize: const Size(0, AppDimens.tapTarget),
+                    child: SizedBox(
+                      height: AppDimens.tapTarget,
+                      child: OutlinedButton(
+                        onPressed: _saving ? null : () => _resolve('kept'),
+                        style: OutlinedButton.styleFrom(foregroundColor: AppColors.success),
+                        child: const Text('Mark kept'),
                       ),
-                      child: const Text('Mark Kept'),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: _saving ? null : () => _resolve('broken'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                        minimumSize: const Size(0, AppDimens.tapTarget),
+                    child: SizedBox(
+                      height: AppDimens.tapTarget,
+                      child: OutlinedButton(
+                        onPressed: _saving ? null : () => _resolve('broken'),
+                        style: OutlinedButton.styleFrom(foregroundColor: AppColors.error),
+                        child: const Text('Mark broken'),
                       ),
-                      child: const Text('Mark Broken'),
                     ),
                   ),
                 ],

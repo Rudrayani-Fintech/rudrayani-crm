@@ -112,7 +112,7 @@ void main() {
       await tester.pumpWidget(_wrap(
         DutyBar(onDuty: true, shiftDuration: Duration.zero, pendingSyncCount: 3, onPunchPressed: () {}),
       ));
-      expect(find.text('3 to sync'), findsOneWidget);
+      expect(find.textContaining('3 queued'), findsOneWidget);
     });
 
     testWidgets('the punch button label follows duty state and fires the callback', (tester) async {
@@ -142,7 +142,7 @@ void main() {
         ],
       ));
       await tester.pumpAndSettle();
-      expect(find.text("Today's Actions"), findsOneWidget);
+      expect(find.text('Due today'), findsOneWidget);
       expect(find.text('Overdue Customer'), findsOneWidget);
     });
 
@@ -163,7 +163,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Due Customer'), findsOneWidget);
 
-      await tester.tap(find.text("Today's Actions"));
+      await tester.tap(find.text('Due today'));
       await tester.pumpAndSettle();
       expect(find.text('Due Customer'), findsNothing);
     });
@@ -177,7 +177,7 @@ void main() {
         ],
       ));
       await tester.pumpAndSettle();
-      expect(find.text("Today's Actions"), findsNothing);
+      expect(find.text('Due today'), findsNothing);
     });
   });
 }

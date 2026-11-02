@@ -13,8 +13,8 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: RudrayaniApp()));
     await tester.pumpAndSettle();
 
-    expect(find.text('Rudrayani CRM'), findsWidgets);
-    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('RUDRAYANI CRM'), findsOneWidget);
+    expect(find.text('Log in'), findsOneWidget);
   });
 
   testWidgets('Phase 13 (A6): the server-URL gear icon is gone', (WidgetTester tester) async {

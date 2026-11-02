@@ -5,7 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/models/customer.dart';
 import '../../core/models/disposition_code.dart';
+import '../../core/utils/money.dart' as money;
 import '../../core/offline/disposition_usage_store.dart';
 import '../../core/offline/offline_queue.dart';
 import '../../core/theme/app_theme.dart';
@@ -226,19 +228,41 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
     await showModalBottomSheet(
       context: context,
       isDismissible: true,
+      backgroundColor: AppColors.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
       builder: (sheetContext) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.lg),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(Icons.check_circle, color: AppColors.success, size: 48),
-              const SizedBox(height: 8),
-              const Text('Payment recorded', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const AppSheetHandle(),
+              const SizedBox(height: AppSpacing.lg),
+              Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: const BoxDecoration(color: AppColors.successContainer, shape: BoxShape.circle),
+                  child: const Icon(Icons.check_circle, color: AppColors.successStrong, size: 32),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text('Payment recorded', textAlign: TextAlign.center, style: AppType.headlineSm),
               const SizedBox(height: 4),
-              Text(receiptNo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary).tabular),
-              const SizedBox(height: 20),
+              Text(
+                receiptNo,
+                textAlign: TextAlign.center,
+                style: AppType.bodyMd.copyWith(color: AppColors.onSurfaceVariant).tabular,
+              ),
+              Text(
+                money.rupees(amount),
+                textAlign: TextAlign.center,
+                style: AppType.numeralLg.copyWith(color: AppColors.secondary),
+              ),
+              const SizedBox(height: AppSpacing.lg),
               if (hasPhone) ...[
                 AppSecondaryButton(
                   icon: Icons.chat,
@@ -252,7 +276,7 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
                         'Thank you — Rudrayani Fintech',
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.sm),
                 AppSecondaryButton(
                   icon: Icons.sms,
                   label: 'Share receipt via SMS',
@@ -265,7 +289,7 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
                         'Thank you — Rudrayani Fintech',
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: AppSpacing.sm),
               ],
               AppPrimaryButton(label: 'Done', onPressed: () => Navigator.of(sheetContext).pop()),
             ],
@@ -397,82 +421,33 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
     final exceedsDue =
         !isPromise && dueAmount != null && enteredAmount != null && enteredAmount > dueAmount;
 
-    return AppScaffold(
-      title: customerAsync.maybeWhen(data: (c) => 'Log Visit — ${c.customerName}', orElse: () => 'Log Visit'),
+    return Scaffold(
+      backgroundColor: AppColors.surface,
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Log visit', style: AppType.headlineSm),
+            if (customer != null)
+              Text(
+                customer.loanNumber,
+                style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+              ),
+          ],
+        ),
+      ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.xl),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Amount (dominant) + mode pills (§5.1) -- always visible so the
-            // agent can start with "how much did I collect" before picking
-            // a trail code, rather than waiting on a code selection first.
-            AppFormField(
-              label: isPromise ? 'Promised Amount (₹)' : 'Amount Collected (₹)',
-              controller: _amountCtrl,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              prefixIcon: const Icon(Icons.currency_rupee),
-              onChanged: (_) {
-                setState(() => _confirmedExceedsDue = false);
-                _updatePreview();
-              },
-            ),
-            if (customer?.emi != null || customer?.dueAmount != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Wrap(
-                spacing: AppSpacing.sm,
-                children: [
-                  if (customer?.emi != null && customer!.emi! > 0)
-                    ActionChip(
-                      label: Text('Full EMI ₹${customer.emi!.toStringAsFixed(0)}', style: const TextStyle().tabular),
-                      onPressed: () => _applyAmountChip(customer.emi!),
-                    ),
-                  if (customer?.dueAmount != null && customer!.dueAmount! > 0)
-                    ActionChip(
-                      label: Text('Full Due ₹${customer.dueAmount!.toStringAsFixed(0)}', style: const TextStyle().tabular),
-                      onPressed: () => _applyAmountChip(customer.dueAmount!),
-                    ),
-                ],
-              ),
-            ],
-            if (exceedsDue) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(color: AppColors.warningContainer, borderRadius: BorderRadius.circular(AppRadius.md)),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'This is more than what\'s owed (₹${dueAmount.toStringAsFixed(0)} due). Double-check the amount.',
-                      style: const TextStyle(fontSize: 12, color: AppColors.warningStrong).tabular,
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text('Yes, this amount is correct', style: TextStyle(fontSize: 13)),
-                      value: _confirmedExceedsDue,
-                      onChanged: (v) => setState(() => _confirmedExceedsDue = v ?? false),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            AppSectionHeader(title: 'Payment mode'),
-            AppChipGroup<String>(
-              options: [for (final m in _paymentModes) AppChipOption(value: m, label: m)],
-              selected: _mode == null ? {} : {_mode!},
-              onSelected: (m) {
-                setState(() => _mode = _mode == m ? null : m);
-                _updatePreview();
-              },
-            ),
+            if (customer != null) _VisitBrief(customer: customer),
             const SizedBox(height: AppSpacing.lg),
-
-            // Trail code -- grouped pills, most-used first (§5.1, I1, I3).
-            AppSectionHeader(title: 'Trail Code *'),
+            Text(
+              'OUTCOME DISPOSITION',
+              style: AppType.labelMd.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0.8),
+            ),
+            const SizedBox(height: AppSpacing.sm),
             codesAsync.when(
               loading: () => const AppLoadingState(),
               error: (e, _) => AppInlineErrorNote(
@@ -487,12 +462,21 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (selectedCode != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: _DispositionRow(
+                          code: selectedCode,
+                          selected: true,
+                          onTap: () => _selectCode(selectedCode.id),
+                        ),
+                      ),
                     for (final group in groups) ...[
                       Padding(
                         padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.xs),
                         child: Text(
                           group.key,
-                          style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.textTertiary),
+                          style: AppType.labelSm.copyWith(color: AppColors.textTertiary, letterSpacing: 0.4),
                         ),
                       ),
                       AppChipGroup<String>(
@@ -505,71 +489,246 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
                 );
               },
             ),
-
-            if (selectedCode != null) ...[
-              if (selectedCode.needsDate) ...[
-                const SizedBox(height: AppSpacing.lg),
-                // AppFormField has no onTap/readOnly -- a plain TextField
-                // (border/label styling already comes from the app-wide
-                // InputDecorationTheme, same as the Today screen's search
-                // box) is the right tool for a tap-to-open-picker field.
-                TextField(
-                  controller: _dateCtrl,
-                  readOnly: true,
-                  decoration: InputDecoration(
-                    labelText: isPromise ? 'Promised Date *' : 'Date *',
-                    suffixIcon: const Icon(Icons.calendar_today),
+            const SizedBox(height: AppSpacing.md),
+            _SoftCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          isPromise ? 'Commitment details' : 'Collection details',
+                          style: AppType.titleMd,
+                        ),
+                      ),
+                      if (isPromise)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.secondaryContainer,
+                            borderRadius: BorderRadius.circular(AppRadius.full),
+                          ),
+                          child: Text(
+                            'Active PTP',
+                            style: AppType.labelSm.copyWith(
+                              color: AppColors.onSecondaryContainer,
+                              letterSpacing: 0,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  onTap: _pickDate,
-                ),
-              ],
-              if (selectedCode.needsReason) ...[
-                const SizedBox(height: AppSpacing.md),
-                AppFormField(
-                  label: 'Reason *',
-                  controller: _reasonCtrl,
-                  maxLines: 2,
-                  onChanged: (_) => _updatePreview(),
-                ),
-              ],
-              if (selectedCode.needsNameRelation) ...[
-                const SizedBox(height: AppSpacing.md),
-                AppFormField(
-                  label: 'Name / Relation *',
-                  controller: _nameRelCtrl,
-                  onChanged: (_) => _updatePreview(),
-                ),
-              ],
-            ],
-
-            const SizedBox(height: AppSpacing.lg),
-            AppSectionHeader(title: 'Remark'),
-            AppFormField(
-              label: 'Remark (optional)',
-              controller: _extraCtrl,
-              maxLines: 2,
-              onChanged: (_) => _updatePreview(),
-            ),
-            if (_remarkPreview.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: AppColors.successContainer,
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Preview', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppColors.successStrong, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(_remarkPreview, style: const TextStyle(fontSize: 13).tabular),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    isPromise ? 'Promised amount' : 'Amount being collected',
+                    style: AppType.labelMd.copyWith(color: AppColors.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  TextField(
+                    controller: _amountCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    style: AppType.numeralLg,
+                    onChanged: (_) {
+                      setState(() => _confirmedExceedsDue = false);
+                      _updatePreview();
+                    },
+                    decoration: InputDecoration(
+                      prefixText: '₹ ',
+                      prefixStyle: AppType.headlineSm.copyWith(color: AppColors.primary),
+                      filled: true,
+                      fillColor: AppColors.surfaceContainerLow,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                        borderSide: BorderSide.none,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  if (customer?.emi != null || customer?.dueAmount != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        if (customer?.dueAmount != null && customer!.dueAmount! > 0)
+                          _AmountChip(
+                            label: 'Full due ₹${customer.dueAmount!.toStringAsFixed(0)}',
+                            selected: enteredAmount == customer.dueAmount,
+                            onTap: () => _applyAmountChip(customer.dueAmount!),
+                          ),
+                        if (customer?.emi != null && customer!.emi! > 0)
+                          _AmountChip(
+                            label: 'Full EMI ₹${customer.emi!.toStringAsFixed(0)}',
+                            selected: enteredAmount == customer.emi,
+                            onTap: () => _applyAmountChip(customer.emi!),
+                          ),
+                        if (customer?.dueAmount != null && customer!.dueAmount! > 0)
+                          _AmountChip(
+                            label: 'Half ₹${(customer.dueAmount! / 2).toStringAsFixed(0)}',
+                            selected: enteredAmount == customer.dueAmount! / 2,
+                            onTap: () => _applyAmountChip(customer.dueAmount! / 2),
+                          ),
+                      ],
+                    ),
                   ],
-                ),
+                  if (exceedsDue) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningContainer,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'This is more than what\'s owed (₹${dueAmount.toStringAsFixed(0)} due). Double-check the amount.',
+                            style: AppType.bodyMd.copyWith(color: AppColors.warningStrong).tabular,
+                          ),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: Text('Yes, this amount is correct', style: AppType.bodyMd),
+                            value: _confirmedExceedsDue,
+                            onChanged: (v) => setState(() => _confirmedExceedsDue = v ?? false),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  Text('Payment instrument', style: AppType.labelMd.copyWith(color: AppColors.onSurfaceVariant)),
+                  const SizedBox(height: AppSpacing.sm),
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: AppSpacing.sm,
+                    crossAxisSpacing: AppSpacing.sm,
+                    childAspectRatio: 1.7,
+                    children: [
+                      for (final mode in _paymentModes)
+                        _ModeTile(
+                          label: mode,
+                          selected: _mode == mode,
+                          onTap: () {
+                            setState(() => _mode = _mode == mode ? null : mode);
+                            _updatePreview();
+                          },
+                        ),
+                    ],
+                  ),
+                  if (selectedCode?.needsDate == true) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      isPromise ? 'Commitment date' : 'Date',
+                      style: AppType.labelMd.copyWith(color: AppColors.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    TextField(
+                      controller: _dateCtrl,
+                      readOnly: true,
+                      onTap: _pickDate,
+                      decoration: InputDecoration(
+                        hintText: isPromise ? 'Promised date *' : 'Date *',
+                        suffixIcon: const Icon(Icons.calendar_today),
+                        filled: true,
+                        fillColor: AppColors.surfaceContainerLow,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                          borderSide: BorderSide.none,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (selectedCode?.needsReason == true) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    AppFormField(
+                      label: 'Reason *',
+                      controller: _reasonCtrl,
+                      maxLines: 2,
+                      onChanged: (_) => _updatePreview(),
+                    ),
+                  ],
+                  if (selectedCode?.needsNameRelation == true) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    AppFormField(
+                      label: 'Person met / relation *',
+                      controller: _nameRelCtrl,
+                      onChanged: (_) => _updatePreview(),
+                    ),
+                  ],
+                ],
               ),
-            ],
-            const SizedBox(height: AppSpacing.sm),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            _SoftCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Field remarks', style: AppType.titleMd),
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      for (final chip in const [
+                        'Borrower cooperative.',
+                        'Door locked.',
+                        'Salary credited tomorrow.',
+                        'Agreed morning visit.',
+                      ])
+                        ActionChip(
+                          label: Text('+ $chip', style: AppType.labelSm.copyWith(letterSpacing: 0)),
+                          backgroundColor: AppColors.surfaceContainer,
+                          onPressed: () {
+                            final current = _extraCtrl.text.trim();
+                            _extraCtrl.text = current.isEmpty ? chip : '$current $chip';
+                            _updatePreview();
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppFormField(
+                    label: 'Notes',
+                    hint: 'Enter detailed interaction notes...',
+                    controller: _extraCtrl,
+                    maxLines: 3,
+                    onChanged: (_) => _updatePreview(),
+                  ),
+                  if (_remarkPreview.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: AppColors.successContainer,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Preview', style: AppType.labelSm.copyWith(color: AppColors.successStrong, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 2),
+                          Text(_remarkPreview, style: AppType.bodyMd.tabular),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -581,15 +740,219 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                child: Text(_error!, style: const TextStyle(color: AppColors.error)),
+                child: Text(_error!, style: AppType.bodyMd.copyWith(color: AppColors.error)),
               ),
             AppPrimaryButton(
-              label: _loading ? 'Saving…' : 'Save',
-              icon: Icons.save,
+              label: _loading ? 'Saving…' : 'Confirm & log visit',
+              icon: Icons.check_circle_outline,
               loading: _loading,
               onPressed: _loading ? null : _submit,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VisitBrief extends StatelessWidget {
+  final Customer customer;
+  const _VisitBrief({required this.customer});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(customer.customerName, style: AppType.headlineSm),
+                    if ((customer.bucket ?? '').isNotEmpty) AppStatusChip.bucket(customer.bucket),
+                  ],
+                ),
+                Text(
+                  [
+                    if (customer.companyName.isNotEmpty) customer.companyName,
+                    customer.loanNumber,
+                  ].join(' · '),
+                  style: AppType.bodyMd.copyWith(color: AppColors.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          if (customer.dueAmount != null)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text('Overdue', style: AppType.labelSm.copyWith(letterSpacing: 0)),
+                Text(
+                  money.rupees(customer.dueAmount),
+                  style: AppType.numeralMd.copyWith(color: AppColors.error),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SoftCard extends StatelessWidget {
+  final Widget child;
+  const _SoftCard({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        boxShadow: const [AppShadows.card],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _DispositionRow extends StatelessWidget {
+  final DispositionCode code;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _DispositionRow({required this.code, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.ptpContainer : AppColors.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(AppRadius.xl),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.tertiaryContainer : AppColors.surfaceContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  selected ? Icons.event_available : Icons.radio_button_unchecked,
+                  size: 18,
+                  color: selected ? AppColors.onTertiaryContainer : AppColors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      code.display,
+                      style: selected ? AppType.labelLg.copyWith(color: AppColors.accent) : AppType.bodyMd,
+                    ),
+                    if (code.category != null)
+                      Text(
+                        code.category!,
+                        style: AppType.labelSm.copyWith(letterSpacing: 0, color: AppColors.onSurfaceVariant),
+                      ),
+                  ],
+                ),
+              ),
+              Icon(
+                selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                color: selected ? AppColors.accent : AppColors.outline,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AmountChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _AmountChip({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.surfaceContainer,
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(
+            label,
+            style: AppType.labelMd.copyWith(
+              color: selected ? AppColors.onPrimary : AppColors.onSurface,
+              letterSpacing: 0,
+            ).tabular,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeTile extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _ModeTile({required this.label, required this.selected, required this.onTap});
+
+  IconData get _icon => switch (label) {
+        'Cash' => Icons.payments_outlined,
+        'UPI' => Icons.qr_code_2,
+        'Cheque' || 'DD' => Icons.fact_check_outlined,
+        _ => Icons.account_balance_outlined,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.primary : AppColors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AppRadius.xl),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(_icon, size: 22, color: selected ? AppColors.onPrimary : AppColors.primary),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                style: AppType.labelLg.copyWith(color: selected ? AppColors.onPrimary : AppColors.onSurface),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/auth/auth_provider.dart';
+import '../../core/offline/connectivity_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui/ui.dart';
 import 'password_reset_request_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -20,11 +22,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _phoneCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _loading = false;
+  bool _obscure = true;
   String? _error;
-  // S2: a locked-out agent who already sent a password-reset request sees
-  // its status right here, without needing to remember to reopen that
-  // screen -- debounced the same way the Today screen's search box is, so
-  // typing a phone number doesn't fire a request per keystroke.
   String? _resetStatus;
   Timer? _statusDebounce;
 
@@ -56,20 +55,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _error = null;
     });
     try {
-      await ref
-          .read(authProvider.notifier)
-          .login(_phoneCtrl.text.trim(), _passCtrl.text);
+      await ref.read(authProvider.notifier).login(_phoneCtrl.text.trim(), _passCtrl.text);
       if (mounted) context.go('/home');
     } catch (e) {
-      String msg = 'Login failed. Check your credentials.';
+      String msg = 'Could not log in. Check the number and password.';
       if (e is DioException) {
         if (e.response?.statusCode == 401) {
-          msg = 'Invalid phone number or password.';
+          msg = 'Wrong phone number or password. Try again.';
         } else if (e.response?.statusCode == 423) {
-          msg = 'Account locked. Contact your manager.';
+          msg = 'Account locked. Ask your manager to unlock it.';
         } else if (e.type == DioExceptionType.connectionError ||
             e.type == DioExceptionType.connectionTimeout) {
-          msg = 'Cannot reach server — check your internet connection.';
+          msg = 'No internet. Check your connection and try again.';
         } else if (e.response?.data is Map &&
             (e.response!.data['error'] as String?) != null) {
           msg = e.response!.data['error'] as String;
@@ -82,156 +79,242 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   String _statusLine(String status) => switch (status) {
-        'pending' => 'Password reset request sent — waiting on your manager.',
-        'resolved' => 'Your manager has reset your password — try signing in.',
+        'pending' => 'Reset request sent — waiting on your manager.',
+        'resolved' => 'Your manager reset the password. Try logging in.',
         'rejected' => 'Your reset request was not approved.',
         _ => '',
       };
 
   @override
   Widget build(BuildContext context) {
+    final offline = ref.watch(isOfflineProvider).valueOrNull ?? false;
+
     return Scaffold(
-      backgroundColor: AppColors.primaryDark,
+      backgroundColor: AppColors.surface,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                // Logo / branding
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Icon(
-                    Icons.account_balance,
-                    color: AppColors.onPrimary,
-                    size: 48,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  'Rudrayani CRM',
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(
-                        color: AppColors.onPrimary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Collection Management',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.onPrimary.withValues(alpha: 0.54),
-                  ),
-                ),
-                const SizedBox(height: 40),
-                Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          TextFormField(
-                            controller: _phoneCtrl,
-                            keyboardType: TextInputType.phone,
-                            decoration: const InputDecoration(
-                              labelText: 'Phone Number',
-                              prefixIcon: Icon(Icons.phone),
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: _onPhoneChanged,
-                            validator: (v) {
-                              final value = v?.trim() ?? '';
-                              if (value.isEmpty) return 'Required';
-                              // X6: mobile demanded exactly 10 digits; the
-                              // backend accepts 8-15 (phoneDigitsRegExp).
-                              if (!phoneDigitsRegExp.hasMatch(value)) {
-                                return 'Enter a valid phone number';
-                              }
-                              return null;
-                            },
-                          ),
-                          if (_resetStatus != null) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              _statusLine(_resetStatus!),
-                              style: const TextStyle(color: AppColors.warning, fontSize: 12),
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          TextFormField(
-                            controller: _passCtrl,
-                            obscureText: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Password',
-                              prefixIcon: Icon(Icons.lock),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) => (v == null || v.isEmpty)
-                                ? 'Required'
-                                : null,
-                          ),
-                          if (_error != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              _error!,
-                              style: const TextStyle(color: AppColors.error),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                          const SizedBox(height: 24),
-                          SizedBox(
-                            height: AppDimens.tapTarget,
-                            child: ElevatedButton(
-                              onPressed: _loading ? null : _submit,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: AppColors.onPrimary,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                              child: _loading
-                                  ? const SizedBox(
-                                      height: 20,
-                                      width: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: AppColors.onPrimary,
-                                      ),
-                                    )
-                                  : const Text(
-                                      'Sign In',
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextButton(
-                            onPressed: () => context.push('/password-reset-request'),
-                            child: const Text('Forgot password?'),
-                          ),
-                        ],
-                      ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, 0),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: offline ? AppColors.warning : AppColors.success,
+                      shape: BoxShape.circle,
                     ),
                   ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    offline ? 'Offline' : 'Online',
+                    style: AppType.labelSm.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xl),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: AppSpacing.sm),
+                      Center(
+                        child: Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(AppRadius.xl),
+                            boxShadow: const [AppShadows.card],
+                          ),
+                          child: const Icon(Icons.shield_outlined, color: AppColors.onPrimary, size: 28),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        'RUDRAYANI CRM',
+                        textAlign: TextAlign.center,
+                        style: AppType.headlineMd.copyWith(letterSpacing: -0.4),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Field collection',
+                        textAlign: TextAlign.center,
+                        style: AppType.labelSm.copyWith(color: AppColors.outline, letterSpacing: 0.4),
+                      ),
+                      const SizedBox(height: AppSpacing.xl),
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(AppRadius.xl),
+                          boxShadow: const [AppShadows.card],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _FilledField(
+                              label: 'PHONE NUMBER',
+                              hint: '9820144819',
+                              controller: _phoneCtrl,
+                              keyboardType: TextInputType.phone,
+                              prefix: Icons.badge_outlined,
+                              onChanged: _onPhoneChanged,
+                              validator: (v) {
+                                final value = v?.trim() ?? '';
+                                if (value.isEmpty) return 'Required';
+                                if (!phoneDigitsRegExp.hasMatch(value)) {
+                                  return 'Enter a valid phone number';
+                                }
+                                return null;
+                              },
+                            ),
+                            if (_resetStatus != null) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                _statusLine(_resetStatus!),
+                                style: AppType.bodyMd.copyWith(color: AppColors.warningStrong),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.lg),
+                            _FilledField(
+                              label: 'PASSWORD',
+                              controller: _passCtrl,
+                              obscureText: _obscure,
+                              prefix: Icons.dialpad_outlined,
+                              suffix: IconButton(
+                                icon: Icon(
+                                  _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                                  color: AppColors.outline,
+                                ),
+                                onPressed: () => setState(() => _obscure = !_obscure),
+                              ),
+                              validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: AppSpacing.md),
+                              Text(
+                                _error!,
+                                style: AppType.bodyMd.copyWith(color: AppColors.error),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.lg),
+                            AppPrimaryButton(
+                              label: 'Log in',
+                              icon: Icons.login,
+                              loading: _loading,
+                              onPressed: _loading ? null : _submit,
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton(
+                                onPressed: () => context.push('/password-reset-request'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.outline,
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(0, 40),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: Text(
+                                  'Forgot password?',
+                                  style: AppType.labelSm.copyWith(
+                                    color: AppColors.outline,
+                                    letterSpacing: 0,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// HTML mock filled input: label above, 48px field, wash fill, no outline.
+class _FilledField extends StatelessWidget {
+  final String label;
+  final String? hint;
+  final TextEditingController controller;
+  final TextInputType? keyboardType;
+  final bool obscureText;
+  final IconData prefix;
+  final Widget? suffix;
+  final void Function(String)? onChanged;
+  final String? Function(String?)? validator;
+
+  const _FilledField({
+    required this.label,
+    required this.controller,
+    required this.prefix,
+    this.hint,
+    this.keyboardType,
+    this.obscureText = false,
+    this.suffix,
+    this.onChanged,
+    this.validator,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: AppType.labelMd.copyWith(color: AppColors.onSurfaceVariant),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        TextFormField(
+          controller: controller,
+          keyboardType: keyboardType,
+          obscureText: obscureText,
+          onChanged: onChanged,
+          validator: validator,
+          style: AppType.bodyLg,
+          decoration: InputDecoration(
+            hintText: hint,
+            filled: true,
+            fillColor: AppColors.surfaceContainerLow,
+            prefixIcon: Icon(prefix, color: AppColors.outline, size: 20),
+            suffixIcon: suffix,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide.none,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.brand, width: 2),
+            ),
+            errorBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderSide: const BorderSide(color: AppColors.error),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

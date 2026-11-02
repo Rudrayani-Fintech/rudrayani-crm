@@ -107,33 +107,30 @@ class _AttachmentsSectionState extends ConsumerState<AttachmentsSection> {
   Widget build(BuildContext context) {
     final attachments = ref.watch(attachmentsProvider(widget.customerId));
 
-    return Card(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Documents',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: AppColors.primary,
-                  ),
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        boxShadow: const [AppShadows.card],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.folder_outlined, size: 20, color: AppColors.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(child: Text('Documents', style: AppType.headlineSm)),
+              if (_uploading)
+                const SizedBox(
+                  height: 16,
+                  width: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                if (_uploading)
-                  const SizedBox(
-                    height: 16,
-                    width: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-              ],
-            ),
-            const Divider(),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
             attachments.when(
               loading: () => const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
@@ -144,90 +141,103 @@ class _AttachmentsSectionState extends ConsumerState<AttachmentsSection> {
                 onRetry: () => ref.invalidate(attachmentsProvider(widget.customerId)),
               ),
               data: (list) => list.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                       child: Text(
                         'No documents uploaded yet',
-                        style: TextStyle(fontSize: 12, color: AppColors.textTertiary),
+                        style: AppType.bodyMd.copyWith(color: AppColors.textTertiary),
                       ),
                     )
                   : Column(
-                      children: list.map((a) {
-                        final isPhoto = a['kind'] == 'photo';
-                        return ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            isPhoto
-                                ? Icons.image_outlined
-                                : Icons.picture_as_pdf_outlined,
-                            color: AppColors.primary,
-                          ),
-                          title: Text(
-                            a['file_name'] as String,
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                          subtitle: Text(
-                            '${a['uploaded_by_name']} · ${_date.format(DateTime.parse(a['created_at'] as String))}'
-                            '${(a['note'] as String?)?.isNotEmpty == true ? ' · ${a['note']}' : ''}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textTertiary,
+                      children: [
+                        for (final a in list) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                            padding: const EdgeInsets.all(AppSpacing.sm),
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(AppRadius.lg),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceContainer,
+                                    borderRadius: BorderRadius.circular(AppRadius.md),
+                                  ),
+                                  child: Icon(
+                                    a['kind'] == 'photo' ? Icons.image_outlined : Icons.picture_as_pdf_outlined,
+                                    color: AppColors.primary,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        a['file_name'] as String,
+                                        style: AppType.labelLg,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      Text(
+                                        '${a['uploaded_by_name']} · ${_date.format(DateTime.parse(a['created_at'] as String))}'
+                                        '${(a['note'] as String?)?.isNotEmpty == true ? ' · ${a['note']}' : ''}',
+                                        style: AppType.labelSm.copyWith(
+                                          color: AppColors.onSurfaceVariant,
+                                          letterSpacing: 0,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        );
-                      }).toList(),
+                        ],
+                      ],
                     ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.camera_alt, size: 16),
-                    label: const Text('Camera', style: TextStyle(fontSize: 12)),
-                    onPressed: _uploading
-                        ? null
-                        : () => _uploadPhoto(ImageSource.camera),
-                    style: OutlinedButton.styleFrom(
-                      // Design brief: 48px strict minimum tap target — this
-                      // previously shrank to 36px.
-                      minimumSize: const Size(0, AppDimens.tapTarget),
-                    ),
+                    icon: const Icon(Icons.camera_alt, size: 18),
+                    label: Text('Camera', style: AppType.labelMd.copyWith(letterSpacing: 0)),
+                    onPressed: _uploading ? null : () => _uploadPhoto(ImageSource.camera),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, AppDimens.tapTarget)),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.photo_library, size: 16),
-                    label: const Text(
-                      'Gallery',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    onPressed: _uploading
-                        ? null
-                        : () => _uploadPhoto(ImageSource.gallery),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, AppDimens.tapTarget),
-                    ),
+                    icon: const Icon(Icons.photo_library, size: 18),
+                    label: Text('Gallery', style: AppType.labelMd.copyWith(letterSpacing: 0)),
+                    onPressed: _uploading ? null : () => _uploadPhoto(ImageSource.gallery),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, AppDimens.tapTarget)),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.picture_as_pdf, size: 16),
-                    label: const Text('PDF', style: TextStyle(fontSize: 12)),
+                    icon: const Icon(Icons.picture_as_pdf, size: 18),
+                    label: Text('PDF', style: AppType.labelMd.copyWith(letterSpacing: 0)),
                     onPressed: _uploading ? null : _uploadPdf,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, AppDimens.tapTarget),
-                    ),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, AppDimens.tapTarget)),
                   ),
                 ),
               ],
             ),
           ],
         ),
-      ),
     );
   }
 }

@@ -27,6 +27,10 @@ class AppPrimaryButton extends StatelessWidget {
       width: double.infinity,
       child: ElevatedButton(
         onPressed: loading ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          foregroundColor: AppColors.onPrimary,
+        ),
         child: loading
             ? const SizedBox(
                 height: 20,
@@ -37,14 +41,14 @@ class AppPrimaryButton extends StatelessWidget {
                 ),
               )
             : icon == null
-                ? Text(label)
+                ? Text(label, style: AppType.labelLg.copyWith(color: AppColors.onPrimary))
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(icon, size: 20),
+                      Icon(icon, size: AppDimens.icon),
                       const SizedBox(width: AppSpacing.sm),
-                      Text(label),
+                      Text(label, style: AppType.labelLg.copyWith(color: AppColors.onPrimary)),
                     ],
                   ),
       ),
@@ -52,8 +56,7 @@ class AppPrimaryButton extends StatelessWidget {
   }
 }
 
-/// Secondary/alternate action button -- same 48px minimum height, outlined
-/// rather than filled.
+/// Secondary action — navy-wash fill, brand-navy label.
 class AppSecondaryButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -71,7 +74,7 @@ class AppSecondaryButton extends StatelessWidget {
     return SizedBox(
       height: AppDimens.tapTarget,
       width: double.infinity,
-      child: OutlinedButton(
+      child: FilledButton(
         onPressed: onPressed,
         child: icon == null
             ? Text(label)
@@ -79,7 +82,7 @@ class AppSecondaryButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, size: 20),
+                  Icon(icon, size: AppDimens.icon),
                   const SizedBox(width: AppSpacing.sm),
                   Text(label),
                 ],

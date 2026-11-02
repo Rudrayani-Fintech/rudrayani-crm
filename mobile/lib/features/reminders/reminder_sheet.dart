@@ -1,8 +1,9 @@
 ﻿import 'package:flutter/material.dart';
-import '../../../core/theme/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../core/models/customer.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/ui/ui.dart';
 import '../../core/utils/friendly_error.dart';
 import 'reminders_provider.dart';
 
@@ -15,6 +16,10 @@ Future<void> showReminderSheet(
   return showModalBottomSheet(
     context: context,
     isScrollControlled: true,
+    backgroundColor: AppColors.surfaceContainerLowest,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+    ),
     builder: (ctx) => _ReminderSheet(customer: customer),
   );
 }
@@ -100,58 +105,60 @@ class _ReminderSheetState extends ConsumerState<_ReminderSheet> {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        left: AppSpacing.lg,
+        right: AppSpacing.lg,
+        top: AppSpacing.md,
+        bottom: MediaQuery.of(context).viewInsets.bottom + AppSpacing.lg,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            widget.customer != null
-                ? 'Set Reminder — ${widget.customer!.customerName}'
-                : 'Set Reminder',
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          const AppSheetHandle(),
+          const SizedBox(height: AppSpacing.md),
+          Text('Set reminder', style: AppType.headlineSm),
+          if (widget.customer != null)
+            Text(
+              widget.customer!.customerName,
+              style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+            ),
+          const SizedBox(height: AppSpacing.lg),
+          Text('When', style: AppType.labelLg),
+          const SizedBox(height: AppSpacing.xs),
+          Material(
+            color: AppColors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            child: InkWell(
+              onTap: _pickDate,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              child: SizedBox(
+                height: AppDimens.tapTarget,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.schedule, size: 20, color: AppColors.primary),
+                      const SizedBox(width: AppSpacing.md),
+                      Text(DateFormat('dd MMM yyyy, HH:mm').format(_date), style: AppType.bodyLg),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.schedule),
-            label: Text(DateFormat('dd MMM yyyy, HH:mm').format(_date)),
-            onPressed: _pickDate,
-          ),
-          const SizedBox(height: 12),
-          TextField(
+          const SizedBox(height: AppSpacing.md),
+          AppFormField(
+            label: 'Note',
+            hint: 'What to follow up on',
             controller: _noteCtrl,
             maxLines: 3,
-            maxLength: 500,
-            decoration: const InputDecoration(
-              labelText: 'Note',
-              hintText: 'What to follow up on',
-              border: OutlineInputBorder(),
-            ),
           ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: AppDimens.tapTarget,
-            child: ElevatedButton(
-              onPressed: _saving ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.onPrimary,
-              ),
-              child: _saving
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AppColors.onPrimary,
-                      ),
-                    )
-                  : const Text('Save Reminder'),
-            ),
+          const SizedBox(height: AppSpacing.lg),
+          AppPrimaryButton(
+            label: 'Save reminder',
+            icon: Icons.notifications_active_outlined,
+            loading: _saving,
+            onPressed: _saving ? null : _save,
           ),
         ],
       ),

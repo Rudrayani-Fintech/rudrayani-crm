@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
-/// Standard text input -- replaces every inline `TextField` +
-/// `InputDecoration` pairing. Border/fill styling comes from the app's
-/// `InputDecorationTheme`; this widget standardizes the label/hint/error
-/// wiring so every field looks and behaves the same.
+/// Standard text input. Label sits above the field (not a floating
+/// placeholder) so it stays readable outdoors at 14px.
 class AppFormField extends StatelessWidget {
   final String label;
   final String? hint;
+  final String? helper;
   final TextEditingController? controller;
   final String? initialValue;
   final String? Function(String?)? validator;
@@ -22,6 +22,7 @@ class AppFormField extends StatelessWidget {
     super.key,
     required this.label,
     this.hint,
+    this.helper,
     this.controller,
     this.initialValue,
     this.validator,
@@ -36,21 +37,32 @@ class AppFormField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextFormField(
-      controller: controller,
-      initialValue: controller == null ? initialValue : null,
-      validator: validator,
-      onChanged: onChanged,
-      keyboardType: keyboardType,
-      obscureText: obscureText,
-      maxLines: obscureText ? 1 : maxLines,
-      enabled: enabled,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        suffixIcon: suffixIcon,
-        prefixIcon: prefixIcon,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: AppType.labelLg),
+        const SizedBox(height: AppSpacing.xs),
+        TextFormField(
+          controller: controller,
+          initialValue: controller == null ? initialValue : null,
+          validator: validator,
+          onChanged: onChanged,
+          keyboardType: keyboardType,
+          obscureText: obscureText,
+          maxLines: obscureText ? 1 : maxLines,
+          enabled: enabled,
+          style: AppType.bodyLg,
+          decoration: InputDecoration(
+            hintText: hint,
+            helperText: helper,
+            helperStyle: AppType.bodyMd.copyWith(color: AppColors.textSecondary),
+            filled: true,
+            fillColor: AppColors.surfaceContainerLow,
+            suffixIcon: suffixIcon,
+            prefixIcon: prefixIcon,
+          ),
+        ),
+      ],
     );
   }
 }

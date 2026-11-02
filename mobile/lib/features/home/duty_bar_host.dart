@@ -68,8 +68,10 @@ class _DutyBarHostState extends ConsumerState<DutyBarHost> {
     return DutyBar(
       onDuty: att.punchedIn,
       shiftDuration: shiftDuration,
+      punchInAt: att.punchInAt,
       pendingSyncCount: pending,
       offline: offline,
+      gpsOn: att.punchedIn,
       onPunchPressed: att.busy ? () {} : () => _handlePunch(att),
     );
   }

@@ -56,23 +56,39 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final entries = <_HomeTabEntry>[
       _HomeTabEntry(
         tab: HomeTab.today,
-        destination: const NavigationDestination(icon: Icon(Icons.today), label: 'Today'),
+        destination: const NavigationDestination(
+          icon: Icon(Icons.format_list_bulleted),
+          selectedIcon: Icon(Icons.format_list_bulleted),
+          label: 'Today',
+        ),
         builder: (_) => const TodayScreen(),
       ),
       _HomeTabEntry(
         tab: HomeTab.myDay,
-        destination: const NavigationDestination(icon: Icon(Icons.insights_outlined), label: 'My Day'),
+        destination: const NavigationDestination(
+          icon: Icon(Icons.insights_outlined),
+          selectedIcon: Icon(Icons.insights),
+          label: 'My Day',
+        ),
         builder: (_) => const MyDayScreen(),
       ),
       if (showBranchTab)
         _HomeTabEntry(
           tab: HomeTab.branch,
-          destination: const NavigationDestination(icon: Icon(Icons.apartment), label: 'Branch'),
+          destination: const NavigationDestination(
+            icon: Icon(Icons.apartment_outlined),
+            selectedIcon: Icon(Icons.apartment),
+            label: 'Branch',
+          ),
           builder: (_) => const BranchScreen(),
         ),
       _HomeTabEntry(
         tab: HomeTab.account,
-        destination: const NavigationDestination(icon: Icon(Icons.person), label: 'Account'),
+        destination: const NavigationDestination(
+          icon: Icon(Icons.person_outline),
+          selectedIcon: Icon(Icons.person),
+          label: 'Account',
+        ),
         builder: (_) => const AccountScreen(),
       ),
     ];
@@ -96,11 +112,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           Expanded(child: active.builder(context)),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: activeIndex >= 0 ? activeIndex : 0,
-        onDestinationSelected: (i) => setState(() => _tab = entries[i].tab),
-        indicatorColor: AppColors.primary.withValues(alpha: 0.15),
-        destinations: [for (final e in entries) e.destination],
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: AppColors.surfaceContainerLowest,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: NavigationBar(
+          selectedIndex: activeIndex >= 0 ? activeIndex : 0,
+          onDestinationSelected: (i) => setState(() => _tab = entries[i].tab),
+          destinations: [for (final e in entries) e.destination],
+        ),
       ),
     );
   }

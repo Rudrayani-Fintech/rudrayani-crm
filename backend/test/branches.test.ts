@@ -36,7 +36,6 @@ let bmAId: string;
 let adminToken: string;
 let telecallerToken: string;
 let bmAToken: string;
-let bmBToken: string;
 
 async function login(phone: string): Promise<string> {
   const res = await request(app).post("/api/auth/login").send({ phone, password: PASSWORD });
@@ -176,7 +175,6 @@ beforeAll(async () => {
   adminToken = await login(ADMIN_PHONE);
   telecallerToken = await login(TELECALLER_PHONE);
   bmAToken = await login(BM_A_PHONE);
-  bmBToken = await login(BM_B_PHONE);
 });
 
 afterAll(async () => {

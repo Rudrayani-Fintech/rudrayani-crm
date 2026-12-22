@@ -195,12 +195,13 @@ describe("customer 360 view: scope", () => {
     expect(res.status).toBe(404);
   });
 
-  it("a branch manager (holds customers.allocate) can open any customer in the agency", async () => {
+  it("a branch manager is clamped to their own branch: a customer outside it is a 404", async () => {
+    // This manager manages no branch, so nothing is in scope (fails closed
+    // rather than opening up to the whole agency).
     const res = await request(app)
       .get(`/api/customers/${custUnassignedId}`)
       .set("Authorization", `Bearer ${bmToken}`);
-    expect(res.status).toBe(200);
-    expect(res.body.customer.loan_number).toBe("DET-002");
+    expect(res.status).toBe(404);
   });
 });
 

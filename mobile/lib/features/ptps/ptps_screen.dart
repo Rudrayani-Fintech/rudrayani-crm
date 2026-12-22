@@ -37,7 +37,7 @@ class PtpsController {
       'customer_id': customerId,
       'amount': amount,
       'promised_date': DateFormat('yyyy-MM-dd').format(promisedDate),
-      if (mode != null) 'mode': mode,
+      'mode': ?mode,
     });
     ref.invalidate(ptpListProvider(customerId));
   }
@@ -52,10 +52,10 @@ class PtpsController {
   }) async {
     final api = ref.read(apiClientProvider);
     await api.patch('/ptps/$ptpId', data: {
-      if (amount != null) 'amount': amount,
-      if (promisedDate != null) 'promised_date': DateFormat('yyyy-MM-dd').format(promisedDate),
-      if (mode != null) 'mode': mode,
-      if (status != null) 'status': status,
+      'amount': ?amount,
+      'promised_date': ?(promisedDate == null ? null : DateFormat('yyyy-MM-dd').format(promisedDate)),
+      'mode': ?mode,
+      'status': ?status,
     });
     ref.invalidate(ptpListProvider(customerId));
   }

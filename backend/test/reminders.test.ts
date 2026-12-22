@@ -54,8 +54,8 @@ beforeAll(async () => {
 
   const hash = await hashPassword(PASSWORD);
   await pool.query(
-    `INSERT INTO users (agency_id, full_name, phone, password_hash, designation)
-     VALUES ($1, 'Rem BM', $2, $3, 'branch_manager')`,
+    `INSERT INTO users (agency_id, full_name, phone, password_hash, is_agency_admin, designation)
+     VALUES ($1, 'Rem Manager', $2, $3, true, 'agency_admin')`,
     [agencyId, BM_PHONE, hash],
   );
   const agent = await pool.query(
@@ -71,10 +71,10 @@ beforeAll(async () => {
   );
 
   const customer = await pool.query(
-    `INSERT INTO customers (company_id, loan_number, customer_name, mobile_number, product, bucket, due_amount)
-     VALUES ($1, 'REM-001', 'Anita Rao', '9844444444', 'Personal Loan', 'B1', 60000)
+    `INSERT INTO customers (company_id, loan_number, customer_name, mobile_number, product, bucket, due_amount, assigned_agent_id)
+     VALUES ($1, 'REM-001', 'Anita Rao', '9844444444', 'Personal Loan', 'B1', 60000, $2)
      RETURNING id`,
-    [companyId],
+    [companyId, agentId],
   );
   customerId = customer.rows[0].id;
 

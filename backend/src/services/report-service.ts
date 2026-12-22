@@ -1231,7 +1231,8 @@ export async function agentRecentActivity(
     const { total_count, ...row } = r;
     return row as AgentActivityRow;
   });
-  (result as any).total_count = rows.length > 0 ? rows[0].total_count : 0;
+  const withTotal: AgentActivityRow[] & { total_count?: number } = result;
+  withTotal.total_count = rows.length > 0 ? rows[0].total_count : 0;
 
-  return result;
+  return withTotal;
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { createApp } from "../src/app";
@@ -53,8 +54,8 @@ beforeAll(async () => {
 
   const hash = await hashPassword(PASSWORD);
   const bm = await pool.query(
-    `INSERT INTO users (agency_id, full_name, phone, password_hash, designation)
-     VALUES ($1, 'Flow BM', $2, $3, 'branch_manager') RETURNING id`,
+    `INSERT INTO users (agency_id, full_name, phone, password_hash, is_agency_admin, designation)
+     VALUES ($1, 'Flow Manager', $2, $3, true, 'agency_admin') RETURNING id`,
     [agencyId, BM_PHONE, hash],
   );
   void bm;
@@ -364,6 +365,7 @@ describe("Task 3.3 — payments and closure", () => {
       .set("Authorization", `Bearer ${agentToken}`)
       .field("customer_id", customerIds[0])
       .field("amount", "5000")
+      .field("client_key", randomUUID())
       .field("mode", "UPI")
       .field("close_customer", "true")
       .attach("photo", PNG_1PX, { filename: "proof.png", contentType: "image/png" });
@@ -399,16 +401,22 @@ describe("Task 3.3 — payments and closure", () => {
       .post("/api/payments")
       .set("Authorization", `Bearer ${agentToken}`)
       .field("customer_id", customerIds[0])
-      .field("amount", "100");
-    expect(res.status).toBe(400);
+      .field("amount", "100")
+      .field("client_key", randomUUID());
+    // Closing a customer also unassigns them, so the write-scope clamp now
+    // answers 404 (not in this agent's scope) before the "already closed" 400.
+    expect(res.status).toBe(404);
   });
 
   it("stamps exceeds_due_amount server-side, but never rejects the payment", async () => {
     // WF-003 (customerIds[2]) has due_amount 150000 and was never closed.
+    // Payments are write-scoped to the caller's own customers, so assign it first.
+    await pool.query("UPDATE customers SET assigned_agent_id = $1 WHERE id = $2", [agentId, customerIds[2]]);
     const overDue = await request(app)
       .post("/api/payments")
       .set("Authorization", `Bearer ${agentToken}`)
       .field("customer_id", customerIds[2])
+      .field("client_key", randomUUID())
       .field("amount", "999999"); // way more than due_amount
     expect(overDue.status).toBe(201);
     expect(overDue.body.payment.exceeds_due_amount).toBe(true);
@@ -417,7 +425,8 @@ describe("Task 3.3 — payments and closure", () => {
       .post("/api/payments")
       .set("Authorization", `Bearer ${agentToken}`)
       .field("customer_id", customerIds[2])
-      .field("amount", "1000");
+      .field("amount", "1000")
+      .field("client_key", randomUUID());
     expect(withinDue.status).toBe(201);
     expect(withinDue.body.payment.exceeds_due_amount).toBe(false);
   });

@@ -43,15 +43,17 @@ const MAPPING = {
   Product: "product",
   RealPos: "pos",
   DueDate: "emi_due_date",
+  // Phase 5: address is required-to-map too (synthetic value appended below).
+  Address: "address",
 };
 
 async function buildSheet(rows: (string | number)[][]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Allocation");
-  ws.addRow(["Loan", "Name", "Bucket", "POS", "EMI", "Agent", "Mobile", "Product", "RealPos", "DueDate"]);
+  ws.addRow(["Loan", "Name", "Bucket", "POS", "EMI", "Agent", "Mobile", "Product", "RealPos", "DueDate", "Address"]);
   for (const r of rows) {
     const dueAmount = r[3]; // POS column position -> due_amount, per MAPPING above
-    ws.addRow([...r, "9800000000", "TestProduct", dueAmount, "2026-01-08"]);
+    ws.addRow([...r, "9800000000", "TestProduct", dueAmount, "2026-01-08", "1 Test Street"]);
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -232,8 +234,8 @@ describe("import review queue: addition approval", () => {
   it("approving an addition carries the mapped POS value through to the customer and snapshot", async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Allocation");
-    ws.addRow(["Loan", "Name", "Bucket", "Total Due", "POS", "EMI", "Agent", "Mobile", "Product", "DueDate"]);
-    ws.addRow(["REV-POS-BASE", "Base Row", "30", 10000, 125000, 500, "", "9800000000", "TestProduct", "2026-01-08"]);
+    ws.addRow(["Loan", "Name", "Bucket", "Total Due", "POS", "EMI", "Agent", "Mobile", "Product", "DueDate", "Address"]);
+    ws.addRow(["REV-POS-BASE", "Base Row", "30", 10000, 125000, 500, "", "9800000000", "TestProduct", "2026-01-08", "1 Test Street"]);
     const firstBuf = Buffer.from(await wb.xlsx.writeBuffer());
     const posMapping = {
       Loan: "loan_number",
@@ -246,6 +248,7 @@ describe("import review queue: addition approval", () => {
       Mobile: "mobile_number",
       Product: "product",
       DueDate: "emi_due_date",
+      Address: "address",
     };
     const uploadFirst = await request(app)
       .post("/api/imports/upload")
@@ -265,9 +268,9 @@ describe("import review queue: addition approval", () => {
 
     const wb2 = new ExcelJS.Workbook();
     const ws2 = wb2.addWorksheet("Allocation");
-    ws2.addRow(["Loan", "Name", "Bucket", "Total Due", "POS", "EMI", "Agent", "Mobile", "Product", "DueDate"]);
-    ws2.addRow(["REV-POS-BASE", "Base Row", "30", 10000, 125000, 500, "", "9800000000", "TestProduct", "2026-01-08"]);
-    ws2.addRow(["REV-POS-NEW", "New Arrival", "60", 20000, 240000, 1000, "", "9800000001", "TestProduct", "2026-01-08"]);
+    ws2.addRow(["Loan", "Name", "Bucket", "Total Due", "POS", "EMI", "Agent", "Mobile", "Product", "DueDate", "Address"]);
+    ws2.addRow(["REV-POS-BASE", "Base Row", "30", 10000, 125000, 500, "", "9800000000", "TestProduct", "2026-01-08", "1 Test Street"]);
+    ws2.addRow(["REV-POS-NEW", "New Arrival", "60", 20000, 240000, 1000, "", "9800000001", "TestProduct", "2026-01-08", "1 Test Street"]);
     const secondBuf = Buffer.from(await wb2.xlsx.writeBuffer());
     const uploadSecond = await request(app)
       .post("/api/imports/upload")

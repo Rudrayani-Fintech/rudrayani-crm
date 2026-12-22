@@ -114,6 +114,21 @@ describe("worklist multi-value filters + filter-options", () => {
     expect(res.body.customers).toHaveLength(2);
   });
 
+  it("assigned_total ignores filters so clients can say how many are hidden", async () => {
+    const res = await request(app).get("/api/worklist?bucket=0-30").set("Authorization", `Bearer ${agentToken}`);
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(1); // filtered
+    expect(res.body.assigned_total).toBe(2); // everything assigned to this agent
+
+    const unfiltered = await request(app).get("/api/worklist").set("Authorization", `Bearer ${agentToken}`);
+    expect(unfiltered.body.assigned_total).toBe(unfiltered.body.total);
+
+    // Search is a filter too: it narrows total but never assigned_total.
+    const searched = await request(app).get("/api/worklist?q=Cust A1").set("Authorization", `Bearer ${agentToken}`);
+    expect(searched.body.total).toBe(1);
+    expect(searched.body.assigned_total).toBe(2);
+  });
+
   it("bucket narrows to only the listed values", async () => {
     const res = await request(app).get("/api/worklist?bucket=0-30").set("Authorization", `Bearer ${agentToken}`);
     expect(res.status).toBe(200);

@@ -29,6 +29,9 @@ List<Account> sortWithWorkedSunk(List<Account> items) {
 class TodayWorklistState {
   final List<Account> items;
   final int total;
+  /// Everything assigned to the agent ignoring search/filters; `assignedTotal
+  /// - total` is how many their own filters are hiding.
+  final int assignedTotal;
   final bool loading;
   final bool loadingMore;
   final bool hasMore;
@@ -37,6 +40,7 @@ class TodayWorklistState {
   const TodayWorklistState({
     this.items = const [],
     this.total = 0,
+    this.assignedTotal = 0,
     this.loading = true,
     this.loadingMore = false,
     this.hasMore = true,
@@ -46,6 +50,7 @@ class TodayWorklistState {
   TodayWorklistState copyWith({
     List<Account>? items,
     int? total,
+    int? assignedTotal,
     bool? loading,
     bool? loadingMore,
     bool? hasMore,
@@ -54,6 +59,7 @@ class TodayWorklistState {
       TodayWorklistState(
         items: items ?? this.items,
         total: total ?? this.total,
+        assignedTotal: assignedTotal ?? this.assignedTotal,
         loading: loading ?? this.loading,
         loadingMore: loadingMore ?? this.loadingMore,
         hasMore: hasMore ?? this.hasMore,
@@ -83,8 +89,11 @@ class TodayWorklistNotifier extends StateNotifier<TodayWorklistState> {
 
   AccountRepository get _repo => ref.read(accountRepositoryProvider);
 
-  Future<void> _loadFirstPage() async {
-    state = state.copyWith(loading: true, error: null);
+  Future<void> _loadFirstPage({bool silent = false}) async {
+    // A silent (background) refresh keeps the current rows on screen -- no
+    // spinner, and a transient failure never replaces a good list with an
+    // error state. Only the explicit/initial load surfaces loading + errors.
+    if (!silent) state = state.copyWith(loading: true, error: null);
     try {
       final page = await _repo.fetchWorklistPage(
         scope: scope,
@@ -97,15 +106,24 @@ class TodayWorklistNotifier extends StateNotifier<TodayWorklistState> {
       state = TodayWorklistState(
         items: sortWithWorkedSunk(page.items),
         total: page.total,
+        assignedTotal: page.assignedTotal,
         loading: false,
         hasMore: page.items.length < page.total,
       );
     } catch (e) {
-      state = state.copyWith(loading: false, error: e);
+      if (!silent) state = state.copyWith(loading: false, error: e);
     }
   }
 
   Future<void> refresh() => _loadFirstPage();
+
+  /// Background re-sync (app resumed / periodic tick) so customers a manager
+  /// assigns while the app is open show up without a manual pull-to-refresh.
+  /// Skipped while the agent is paging, to avoid yanking rows mid-scroll-load.
+  Future<void> refreshSilently() {
+    if (state.loading || state.loadingMore) return Future.value();
+    return _loadFirstPage(silent: true);
+  }
 
   Future<void> loadMore() async {
     if (state.loading || state.loadingMore || !state.hasMore) return;

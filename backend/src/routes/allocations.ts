@@ -142,10 +142,14 @@ router.post(
         throw new HttpError(400, `${reallocations.length} customer(s) are already allocated — provide a reason to reallocate`);
       }
 
-      await client.query(
+      const updated = await client.query(
         `UPDATE customers SET assigned_agent_id = $1, assigned_team_id = $2 WHERE id = ANY($3)`,
         [body.agent_id, agent.team_id, body.customer_ids],
       );
+      // Never report success unless every locked customer really moved.
+      if (updated.rowCount !== body.customer_ids.length) {
+        throw new HttpError(409, "Allocation did not apply to every selected customer; nothing was changed");
+      }
 
       // One INSERT per customer previously meant up to 500 round-trips
       // inside this same transaction for a large batch assign -- a single
@@ -224,10 +228,13 @@ router.post(
         throw new HttpError(400, `${reallocations.length} customer(s) already have a field agent — provide a reason to reassign`);
       }
 
-      await client.query(
+      const updated = await client.query(
         `UPDATE customers SET assigned_field_agent_id = $1 WHERE id = ANY($2)`,
         [body.agent_id, body.customer_ids],
       );
+      if (updated.rowCount !== body.customer_ids.length) {
+        throw new HttpError(409, "Allocation did not apply to every selected customer; nothing was changed");
+      }
 
       const toLog = custRes.rows.filter((c) => c.assigned_field_agent_id !== body.agent_id);
       if (toLog.length > 0) {

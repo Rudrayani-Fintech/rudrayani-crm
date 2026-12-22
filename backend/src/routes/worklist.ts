@@ -58,6 +58,13 @@ router.get(
       conditions = `(c.assigned_agent_id = $1 OR c.assigned_field_agent_id = $1) AND c.status = 'active'`;
     }
 
+    // Snapshot of the scope-only predicate + its params, taken BEFORE any
+    // search/filter is appended -- feeds `assigned_total` below, the
+    // unfiltered count clients compare against `total` to tell an agent
+    // "N of your M customers are hidden by your filters".
+    const scopeConditions = conditions;
+    const scopeParams = [...params];
+
     if (q) {
       params.push(q);
       conditions += ` AND (c.customer_name ILIKE '%' || $${params.length} || '%' OR c.loan_number ILIKE '%' || $${params.length} || '%')`;
@@ -120,6 +127,12 @@ router.get(
         WHERE $1::uuid IS NOT NULL AND (${conditions})`,
       params,
     );
+    const assignedResult = await pool.query(
+      `SELECT COUNT(*)::int AS total
+         FROM customers c
+        WHERE $1::uuid IS NOT NULL AND (${scopeConditions})`,
+      scopeParams,
+    );
 
     // Bare `date_trunc('month', now())` resolves in the DB session's UTC
     // clock, misclassifying "this month" for the first ~5.5h of every IST
@@ -141,8 +154,8 @@ router.get(
               c.next_action_date, c.dpd, c.address,
               co.name AS company_name,
               COALESCE(b.name, NULLIF(TRIM(COALESCE(c.custom_fields->>'branch', c.custom_fields->>'Branch')), '')) AS branch_name,
-              (c.assigned_agent_id = $1) AS is_primary_for_me,
-              (c.assigned_field_agent_id = $1) AS is_field_agent_for_me,
+              COALESCE(c.assigned_agent_id = $1, false) AS is_primary_for_me,
+              COALESCE(c.assigned_field_agent_id = $1, false) AS is_field_agent_for_me,
               ag.full_name AS assigned_agent_name,
               fa.full_name AS assigned_field_agent_name,
               lc.remark AS last_remark,
@@ -211,7 +224,13 @@ router.get(
         LIMIT $${limitParam} OFFSET $${offsetParam}`,
       params,
     );
-    res.json({ customers: rows, total: countResult.rows[0].total, page, limit });
+    res.json({
+      customers: rows,
+      total: countResult.rows[0].total,
+      assigned_total: assignedResult.rows[0].total,
+      page,
+      limit,
+    });
   }),
 );
 
@@ -280,8 +299,8 @@ router.get(
               c.next_action_date, c.dpd, c.address,
               co.name AS company_name,
               COALESCE(b.name, NULLIF(TRIM(COALESCE(c.custom_fields->>'branch', c.custom_fields->>'Branch')), '')) AS branch_name,
-              (c.assigned_agent_id = $1) AS is_primary_for_me,
-              (c.assigned_field_agent_id = $1) AS is_field_agent_for_me,
+              COALESCE(c.assigned_agent_id = $1, false) AS is_primary_for_me,
+              COALESCE(c.assigned_field_agent_id = $1, false) AS is_field_agent_for_me,
               lc.remark AS last_remark,
               lc.created_at AS last_call_at,
               ld.result_code AS last_result_code,

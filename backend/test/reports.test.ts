@@ -4,7 +4,6 @@ import { createApp } from "../src/app";
 import { pool } from "../src/config/db";
 import { hashPassword } from "../src/services/auth-service";
 import { monthDays } from "../src/services/report-service";
-import { istToday } from "../src/utils/ist";
 
 /**
  * Task 5.5: report engine. Seeds May+June 2026 snapshots so May is classified
@@ -29,7 +28,6 @@ let otherBranchId: string;
 let agentId: string;
 let agent2Id: string;
 let adminToken: string;
-let bmToken: string;
 let agentToken: string;
 const customerIds: Record<string, string> = {};
 
@@ -217,7 +215,6 @@ beforeAll(async () => {
   );
 
   adminToken = await login(ADMIN_PHONE);
-  bmToken = await login(BM_PHONE);
   agentToken = await login(AGENT_PHONE);
 });
 

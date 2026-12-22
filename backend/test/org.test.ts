@@ -15,6 +15,8 @@ const AGENT_PHONE = "7100000003";
 let agencyId: string;
 let adminToken: string;
 let opsToken: string;
+let adminId: string;
+let orgBmId: string;
 
 async function login(phone: string, password = PASSWORD): Promise<string> {
   const res = await request(app).post("/api/auth/login").send({ phone, password });
@@ -28,15 +30,22 @@ beforeAll(async () => {
   );
   agencyId = agency.rows[0].id;
   const hash = await hashPassword(PASSWORD);
-  await pool.query(
+  const admin = await pool.query(
     `INSERT INTO users (agency_id, full_name, phone, password_hash, is_agency_admin, designation)
-     VALUES ($1, 'Org Admin', $2, $3, true, 'agency_admin')`,
+     VALUES ($1, 'Org Admin', $2, $3, true, 'agency_admin') RETURNING id`,
     [agencyId, ADMIN_PHONE, hash],
   );
+  adminId = admin.rows[0].id;
   adminToken = await login(ADMIN_PHONE);
 });
 
 afterAll(async () => {
+  // branches.branch_manager_id and users.manager_id both reference users --
+  // detach them first or the user delete below violates the FK and leaves
+  // rows behind that break the next run (duplicate phone).
+  await pool.query("UPDATE branches SET branch_manager_id = NULL WHERE agency_id = $1", [agencyId]);
+  await pool.query("UPDATE users SET manager_id = NULL WHERE agency_id = $1", [agencyId]);
+  await pool.query("DELETE FROM audit_logs WHERE agency_id = $1", [agencyId]);
   await pool.query("DELETE FROM users WHERE agency_id = $1", [agencyId]);
   await pool.query("DELETE FROM teams WHERE branch_id IN (SELECT id FROM branches WHERE agency_id = $1)", [agencyId]);
   await pool.query("DELETE FROM branches WHERE agency_id = $1", [agencyId]);
@@ -89,7 +98,8 @@ describe("Org structure", () => {
         phone: OPS_PHONE,
         password: PASSWORD,
         branch_id: branchId,
-        capabilities: { is_operations_manager: true },
+        manager_id: adminId,
+        designation: "operations_manager",
       });
     expect(res.status).toBe(201);
     expect(res.body.employee.capabilities).toContain("operations_manager");
@@ -98,6 +108,27 @@ describe("Org structure", () => {
   });
 
   it("ops manager can create a field agent (with team assignment)", async () => {
+    // An agent must report to a Branch Manager, and its branch must have one:
+    // admin sets up the Branch Manager (reporting to the Ops Manager) first.
+    const bm = await request(app)
+      .post("/api/employees")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        full_name: "Org Branch Manager",
+        phone: "7100000004",
+        password: PASSWORD,
+        branch_id: branchId,
+        manager_id: opsManagerId,
+        designation: "branch_manager",
+      });
+    expect(bm.status).toBe(201);
+    orgBmId = bm.body.employee.id;
+    const link = await request(app)
+      .patch(`/api/branches/${branchId}`)
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ branch_manager_id: orgBmId });
+    expect(link.status).toBe(200);
+
     const res = await request(app)
       .post("/api/employees")
       .set("Authorization", `Bearer ${opsToken}`)
@@ -107,12 +138,12 @@ describe("Org structure", () => {
         password: PASSWORD,
         branch_id: branchId,
         team_id: teamId,
-        capabilities: { is_field_agent: true, is_telecaller: true },
+        manager_id: orgBmId,
+        designation: "field_agent",
+        agent_type: "field_agent",
       });
     expect(res.status).toBe(201);
-    expect(res.body.employee.capabilities).toEqual(
-      expect.arrayContaining(["field_agent", "telecaller"]),
-    );
+    expect(res.body.employee.capabilities).toContain("field_agent");
   });
 
   it("ops manager CANNOT create another Operations Manager (brief §3)", async () => {
@@ -123,7 +154,8 @@ describe("Org structure", () => {
         full_name: "Sneaky Ops",
         phone: "7100000009",
         password: PASSWORD,
-        capabilities: { is_operations_manager: true },
+        manager_id: adminId,
+        designation: "operations_manager",
       });
     expect(res.status).toBe(403);
   });
@@ -137,14 +169,14 @@ describe("Org structure", () => {
     const res = await request(app)
       .patch(`/api/employees/${agentId}`)
       .set("Authorization", `Bearer ${opsToken}`)
-      .send({ capabilities: { is_operations_manager: true } });
+      .send({ designation: "operations_manager", manager_id: adminId });
     expect(res.status).toBe(403);
 
-    // ...but toggling designation to Telecaller (a designation, brief §3) is allowed.
+    // ...but switching the designation to Telecaller (brief §3) is allowed.
     const tele = await request(app)
       .patch(`/api/employees/${agentId}`)
       .set("Authorization", `Bearer ${opsToken}`)
-      .send({ designation: "telecaller" });
+      .send({ designation: "telecaller", agent_type: "telecaller" });
     expect(tele.status).toBe(200);
     expect(tele.body.employee.capabilities).toContain("telecaller");
   });
@@ -154,7 +186,7 @@ describe("Org structure", () => {
     const res = await request(app)
       .post("/api/employees")
       .set("Authorization", `Bearer ${agentToken}`)
-      .send({ full_name: "X", phone: "7100000010", password: PASSWORD });
+      .send({ full_name: "X", phone: "7100000010", password: PASSWORD, designation: "telecaller", manager_id: orgBmId });
     expect(res.status).toBe(403);
   });
 
@@ -207,7 +239,13 @@ describe("Org structure", () => {
     const res = await request(app)
       .post("/api/employees")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ full_name: "Dup", phone: OPS_PHONE, password: PASSWORD });
+      .send({
+        full_name: "Dup",
+        phone: OPS_PHONE,
+        password: PASSWORD,
+        designation: "operations_manager",
+        manager_id: adminId,
+      });
     expect(res.status).toBe(409);
   });
 
@@ -260,6 +298,7 @@ describe("Org structure", () => {
           phone: "7100000012",
           password: PASSWORD,
           manager_id: otherAgencyManagerId,
+          designation: "operations_manager",
         });
       expect(createRes.status).toBe(400);
 
@@ -278,20 +317,18 @@ describe("Org structure", () => {
       expect(res.status).toBe(400);
     });
 
-    it("clears a manager_id by patching it to null", async () => {
+    it("rejects clearing a manager_id: every non-admin must report to a manager", async () => {
       const res = await request(app)
         .patch(`/api/employees/${branchManagerId}`)
         .set("Authorization", `Bearer ${adminToken}`)
         .send({ manager_id: null });
-      expect(res.status).toBe(200);
-      expect(res.body.employee.manager_id).toBeNull();
+      expect(res.status).toBe(400);
 
-      // Restore for the org-hierarchy assertion below.
-      const restore = await request(app)
-        .patch(`/api/employees/${branchManagerId}`)
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({ manager_id: opsManagerId });
-      expect(restore.status).toBe(200);
+      // Unchanged.
+      const direct = await request(app)
+        .get(`/api/employees/${branchManagerId}`)
+        .set("Authorization", `Bearer ${adminToken}`);
+      expect(direct.body.employee.manager_id).toBe(opsManagerId);
     });
 
     it("GET /employees/org-hierarchy nests branches/teams/agents with manager edges", async () => {

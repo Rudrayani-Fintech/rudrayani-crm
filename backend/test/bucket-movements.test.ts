@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import ExcelJS from "exceljs";
 import request from "supertest";
@@ -33,7 +34,8 @@ async function pay(customerId: string, amount: number) {
     .post("/api/payments")
     .set("Authorization", `Bearer ${adminToken}`)
     .field("customer_id", customerId)
-    .field("amount", String(amount));
+    .field("amount", String(amount))
+    .field("client_key", randomUUID());
 }
 
 beforeAll(async () => {
@@ -235,15 +237,16 @@ describe("allocation-confirmed movement", () => {
     RealPos: "pos",
     DueDate: "emi_due_date",
     Agent: "agent_phone",
+    Address: "address",
   };
 
   async function buildSheet(rows: (string | number)[][]): Promise<Buffer> {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Allocation");
-    ws.addRow(["Loan", "Name", "Bucket", "POS", "EMI", "Mobile", "Product", "RealPos", "DueDate", "Agent"]);
+    ws.addRow(["Loan", "Name", "Bucket", "POS", "EMI", "Mobile", "Product", "RealPos", "DueDate", "Agent", "Address"]);
     for (const r of rows) {
       const dueAmount = r[3]; // POS column position -> due_amount, per MAPPING above
-      ws.addRow([...r, "9800000000", "TestProduct", dueAmount, "2026-01-08", ""]);
+      ws.addRow([...r, "9800000000", "TestProduct", dueAmount, "2026-01-08", "", "1 Test Street"]);
     }
     return Buffer.from(await wb.xlsx.writeBuffer());
   }

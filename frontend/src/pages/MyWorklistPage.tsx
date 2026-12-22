@@ -161,6 +161,12 @@ export default function MyWorklistPage() {
   // the same 50-per-page contract the mobile Today screen uses (Phase 10).
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  // Everything assigned to this agent ignoring search/filters -- compared
+  // with `total` to tell the agent how many of their customers their own
+  // saved filters are hiding.
+  const [assignedTotal, setAssignedTotal] = useState(0);
+  // Bumped to remount the (uncontrolled) search box when filters are cleared.
+  const [searchBoxKey, setSearchBoxKey] = useState(0);
   const PAGE_SIZE = 50;
 
   const [loading, setLoading] = useState(true);
@@ -199,8 +205,11 @@ export default function MyWorklistPage() {
     void loadTodayActivity();
   }, [loadTodayActivity]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // `silent` = background re-sync (tab refocus / periodic tick): no loading
+  // spinner and no error toast, so a transient failure never disturbs a list
+  // the agent is working from.
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const today = dayjs().format("YYYY-MM-DD");
       const params: Record<string, string | number> = { page, limit: PAGE_SIZE };
@@ -217,12 +226,13 @@ export default function MyWorklistPage() {
       ]);
       setCustomers(worklistRes.data.customers);
       setTotal(worklistRes.data.total);
+      setAssignedTotal(worklistRes.data.assigned_total ?? worklistRes.data.total);
       setReminders(remindersRes.data.reminders);
       setPtpsDue(ptpsRes.data.ptps);
     } catch (err) {
-      message.error(errorMessage(err));
+      if (!silent) message.error(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [page, search, filterCustomerBranches, filterProduct, filterBuckets, isBranchManager, scope]);
 
@@ -251,7 +261,38 @@ export default function MyWorklistPage() {
     void load();
   }, [load]);
 
+  // A manager assigning customers elsewhere must reach this agent without a
+  // manual reload: re-sync the list + filter options when the tab regains
+  // focus and once a minute while it's visible.
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState !== "visible") return;
+      void load(true);
+      const params = isBranchManager && scope === "team" ? { scope: "team" } : undefined;
+      api
+        .get("/worklist/filter-options", { params })
+        .then((res) => setFilterOptions({ branches: res.data.branches, buckets: res.data.buckets }))
+        .catch(() => undefined);
+    };
+    const timer = window.setInterval(sync, 60_000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [load, isBranchManager, scope]);
+
   const dueCount = reminders.length + ptpsDue.length;
+
+  const hiddenByFilters = Math.max(0, assignedTotal - total);
+  const clearAllFilters = () => {
+    setSearch("");
+    setSearchBoxKey((k) => k + 1);
+    setFilterCustomerBranches([]);
+    setFilterBuckets([]);
+    setFilterProduct(undefined);
+    savePersistedFilters(user?.id, [], []);
+  };
 
   // Bug fix (found during Phase 14): this Collapse used to open via
   // `defaultActiveKey={dueCount > 0 ? ["due"] : []}`, which -- being a
@@ -295,11 +336,28 @@ export default function MyWorklistPage() {
         My Worklist
       </Typography.Title>
       <Typography.Text type="secondary">
-        {total} customers {scope === "team" ? "assigned to your team" : "assigned to you"}
+        {hiddenByFilters > 0
+          ? `${total} of ${assignedTotal} customers shown`
+          : `${total} customers`}{" "}
+        {isBranchManager && scope === "team" ? "assigned to your team" : "assigned to you"}
       </Typography.Text>
+      {hiddenByFilters > 0 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginTop: 12 }}
+          message={`${hiddenByFilters} of your assigned customers are hidden by your search or filters.`}
+          action={
+            <Button size="small" onClick={clearAllFilters}>
+              Clear filters
+            </Button>
+          }
+        />
+      )}
 
       <div style={{ marginTop: 16, display: "flex", gap: 12, flexWrap: "wrap" }}>
         <Input.Search
+          key={searchBoxKey}
           // The backend's /worklist ?q= already ILIKEs both customer_name
           // and loan_number (worklist.ts) -- the placeholder just hadn't
           // caught up, so agents didn't know loan-number search worked.

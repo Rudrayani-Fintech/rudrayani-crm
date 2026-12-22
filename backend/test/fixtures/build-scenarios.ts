@@ -46,8 +46,8 @@ async function sheetFromRows(headers: string[], rows: (string | number | null)[]
 // appendRequired() below adds synthetic values for these to every row so the
 // ~24 hand-crafted scenario rows across both companies' three months don't
 // each need individual edits.
-export const ALPHA_HEADERS = ["loan_agreement_no", "customername", "Bkt", "PROD", "pos", "emi_amount", "Mobile", "RealPos", "Agent"];
-export const ALPHA_HEADERS_WITH_DUE_DATE = ["loan_agreement_no", "customername", "Bkt", "PROD", "pos", "emi_amount", "due_date", "Mobile", "RealPos", "Agent"];
+export const ALPHA_HEADERS = ["loan_agreement_no", "customername", "Bkt", "PROD", "pos", "emi_amount", "Mobile", "RealPos", "Agent", "Address"];
+export const ALPHA_HEADERS_WITH_DUE_DATE = ["loan_agreement_no", "customername", "Bkt", "PROD", "pos", "emi_amount", "due_date", "Mobile", "RealPos", "Agent", "Address"];
 export const ALPHA_MAPPING = {
   loan_agreement_no: "loan_number",
   customername: "customer_name",
@@ -58,6 +58,7 @@ export const ALPHA_MAPPING = {
   Mobile: "mobile_number",
   RealPos: "pos",
   Agent: "agent_phone",
+  Address: "address",
 };
 export const ALPHA_MAPPING_WITH_DUE_DATE = { ...ALPHA_MAPPING, due_date: "emi_due_date" };
 
@@ -66,7 +67,7 @@ function appendRequired(
   rows: (string | number | null)[][],
   dueAmountColIndex: number,
 ): (string | number | null)[][] {
-  return rows.map((r, i) => [...r, `98${String(i).padStart(8, "0")}`, r[dueAmountColIndex], ""]);
+  return rows.map((r, i) => [...r, `98${String(i).padStart(8, "0")}`, r[dueAmountColIndex], "", "1 Test Street"]);
 }
 
 export async function alphaMonth1(): Promise<Buffer> {
@@ -123,8 +124,8 @@ export async function alphaMonth3(): Promise<Buffer> {
 // Beta never had a product column at all (unlike Alpha's PROD) -- Phase 2
 // adds one (fixed "PersonalLoan" for every row, via appendBetaRequired)
 // alongside the same mobile_number/pos(real)/agent_phone additions.
-export const BETA_HEADERS = ["App Id", "Promoter Name", "Updated Bucket", "POS", "EMI", "Product", "Mobile", "RealPos", "Agent"];
-export const BETA_HEADERS_WITH_DUE_DATE = ["App Id", "Promoter Name", "Updated Bucket", "POS", "EMI", "Next EMI Date", "Product", "Mobile", "RealPos", "Agent"];
+export const BETA_HEADERS = ["App Id", "Promoter Name", "Updated Bucket", "POS", "EMI", "Product", "Mobile", "RealPos", "Agent", "Address"];
+export const BETA_HEADERS_WITH_DUE_DATE = ["App Id", "Promoter Name", "Updated Bucket", "POS", "EMI", "Next EMI Date", "Product", "Mobile", "RealPos", "Agent", "Address"];
 export const BETA_MAPPING = {
   "App Id": "loan_number",
   "Promoter Name": "customer_name",
@@ -135,6 +136,7 @@ export const BETA_MAPPING = {
   Mobile: "mobile_number",
   RealPos: "pos",
   Agent: "agent_phone",
+  Address: "address",
 };
 export const BETA_MAPPING_WITH_DUE_DATE = { ...BETA_MAPPING, "Next EMI Date": "emi_due_date" };
 
@@ -143,7 +145,7 @@ function appendBetaRequired(
   rows: (string | number | null)[][],
   dueAmountColIndex: number,
 ): (string | number | null)[][] {
-  return rows.map((r, i) => [...r, "PersonalLoan", `98${String(i).padStart(8, "0")}`, r[dueAmountColIndex], ""]);
+  return rows.map((r, i) => [...r, "PersonalLoan", `98${String(i).padStart(8, "0")}`, r[dueAmountColIndex], "", "1 Test Street"]);
 }
 
 export async function betaMonth1(): Promise<Buffer> {

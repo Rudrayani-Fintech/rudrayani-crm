@@ -55,9 +55,9 @@ beforeAll(async () => {
   );
 
   const hash = await hashPassword(PASSWORD);
-  await pool.query(
+  const attachAgent = await pool.query(
     `INSERT INTO users (agency_id, full_name, phone, password_hash, is_telecaller, designation)
-     VALUES ($1, 'Attach Agent', $2, $3, true, 'telecaller')`,
+     VALUES ($1, 'Attach Agent', $2, $3, true, 'telecaller') RETURNING id`,
     [agencyId, AGENT_PHONE, hash],
   );
   await pool.query(
@@ -67,10 +67,10 @@ beforeAll(async () => {
   );
 
   const customer = await pool.query(
-    `INSERT INTO customers (company_id, loan_number, customer_name, mobile_number, product, bucket, due_amount)
-     VALUES ($1, 'ATT-001', 'Doc Customer', '9877777777', 'Personal Loan', 'B1', 40000)
+    `INSERT INTO customers (company_id, loan_number, customer_name, mobile_number, product, bucket, due_amount, assigned_agent_id)
+     VALUES ($1, 'ATT-001', 'Doc Customer', '9877777777', 'Personal Loan', 'B1', 40000, $2)
      RETURNING id`,
-    [companyId],
+    [companyId, attachAgent.rows[0].id],
   );
   customerId = customer.rows[0].id;
   const otherCustomer = await pool.query(

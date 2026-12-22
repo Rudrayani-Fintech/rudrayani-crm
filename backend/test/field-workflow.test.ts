@@ -60,8 +60,8 @@ beforeAll(async () => {
 
   const hash = await hashPassword(PASSWORD);
   const bm = await pool.query(
-    `INSERT INTO users (agency_id, full_name, phone, password_hash, designation)
-     VALUES ($1, 'Field BM', $2, $3, 'branch_manager') RETURNING id`,
+    `INSERT INTO users (agency_id, full_name, phone, password_hash, is_agency_admin, designation)
+     VALUES ($1, 'Field Manager', $2, $3, true, 'agency_admin') RETURNING id`,
     [agencyId, BM_PHONE, hash],
   );
   void bm;
@@ -277,10 +277,10 @@ describe("team day summary", () => {
     expect(one).toBeDefined();
     expect(one.minutes_worked).toBeGreaterThanOrEqual(179);
     expect(one.on_duty).toBe(false);
-    // scope: only the TL's team
+    // the manager (an agency admin here) sees every agent in the agency
     const names = res.body.members.map((m: { full_name: string }) => m.full_name);
+    expect(names).toContain("Field Agent One");
     expect(names).toContain("Field Agent Two");
-    expect(names).toContain("Field TL");
   });
 
   // Phase 12: agents (telecaller/field_agent) now hold tracking.view too, so

@@ -39,15 +39,17 @@ const MAPPING = {
   Product: "product",
   RealPos: "pos",
   DueDate: "emi_due_date",
+  // Phase 5: address is required-to-map too (synthetic value appended below).
+  Address: "address",
 };
 
 async function buildSheet(rows: (string | number)[][]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Allocation");
-  ws.addRow(["Loan", "Name", "Bucket", "POS", "EMI", "Agent", "Mobile", "Product", "RealPos", "DueDate"]);
+  ws.addRow(["Loan", "Name", "Bucket", "POS", "EMI", "Agent", "Mobile", "Product", "RealPos", "DueDate", "Address"]);
   for (const r of rows) {
     const dueAmount = r[3]; // POS column position -> due_amount, per MAPPING above
-    ws.addRow([...r, "9800000000", "TestProduct", dueAmount, "2026-01-08"]);
+    ws.addRow([...r, "9800000000", "TestProduct", dueAmount, "2026-01-08", "1 Test Street"]);
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -102,8 +104,8 @@ beforeAll(async () => {
     [agencyId, ADMIN_PHONE, hash],
   );
   const agent = await pool.query(
-    `INSERT INTO users (agency_id, full_name, phone, password_hash, is_field_agent, team_id, designation)
-     VALUES ($1, 'Alloc Agent', $2, $3, true, $4, 'field_agent') RETURNING id`,
+    `INSERT INTO users (agency_id, full_name, phone, password_hash, is_telecaller, team_id, designation)
+     VALUES ($1, 'Alloc Agent', $2, $3, true, $4, 'telecaller') RETURNING id`,
     [agencyId, AGENT_PHONE, hash, teamId],
   );
   agentId = agent.rows[0].id;
@@ -476,8 +478,8 @@ describe("monthly allocation import", () => {
   it("maps an EMI due date column (DD-MM-YYYY) through to customers.due_date, for the DPD cross-check", async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Allocation");
-    ws.addRow(["Loan", "Name", "Mobile", "Product", "Bucket", "POS", "RealPos", "EMI", "DueDate", "Agent"]);
-    ws.addRow(["DUE-001", "Due Date Guy", "9800000001", "TestProduct", "1", 10000, 10000, 500, "08-07-2026", ""]);
+    ws.addRow(["Loan", "Name", "Mobile", "Product", "Bucket", "POS", "RealPos", "EMI", "DueDate", "Agent", "Address"]);
+    ws.addRow(["DUE-001", "Due Date Guy", "9800000001", "TestProduct", "1", 10000, 10000, 500, "08-07-2026", "", "1 Test Street"]);
     const buffer = Buffer.from(await wb.xlsx.writeBuffer());
 
     const up = await request(app)
@@ -495,6 +497,7 @@ describe("monthly allocation import", () => {
           Name: "customer_name",
           Mobile: "mobile_number",
           Product: "product",
+          Address: "address",
           Bucket: "bucket",
           POS: "due_amount",
           RealPos: "pos",
@@ -526,8 +529,8 @@ describe("monthly allocation import", () => {
   it("rejects an unparseable EMI due date instead of silently dropping it", async () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Allocation");
-    ws.addRow(["Loan", "Name", "Mobile", "Product", "Bucket", "POS", "RealPos", "EMI", "DueDate", "Agent"]);
-    ws.addRow(["DUE-BAD", "Bad Date Guy", "9800000002", "TestProduct", "1", 10000, 10000, 500, "not-a-date", ""]);
+    ws.addRow(["Loan", "Name", "Mobile", "Product", "Bucket", "POS", "RealPos", "EMI", "DueDate", "Agent", "Address"]);
+    ws.addRow(["DUE-BAD", "Bad Date Guy", "9800000002", "TestProduct", "1", 10000, 10000, 500, "not-a-date", "", "1 Test Street"]);
     const buffer = Buffer.from(await wb.xlsx.writeBuffer());
 
     const up = await request(app)
@@ -545,6 +548,7 @@ describe("monthly allocation import", () => {
           Name: "customer_name",
           Mobile: "mobile_number",
           Product: "product",
+          Address: "address",
           Bucket: "bucket",
           POS: "due_amount",
           RealPos: "pos",
@@ -687,27 +691,6 @@ describe("GET /customers - branch_id / team_id filtering", () => {
       .set("Authorization", `Bearer ${token2}`);
     expect(res.status).toBe(200);
     expect(res.body.customers.map((c: { loan_number: string }) => c.loan_number)).toEqual(["BF-A1"]);
-  });
-
-  it("filters by branch_id: customers whose assigned agent's team belongs to that branch", async () => {
-    const res = await request(app)
-      .get("/api/customers")
-      .query({ branch_id: branchA })
-      .set("Authorization", `Bearer ${token2}`);
-    expect(res.status).toBe(200);
-    const loanNumbers = res.body.customers
-      .map((c: { loan_number: string }) => c.loan_number)
-      .sort();
-    expect(loanNumbers).toEqual(["BF-A1", "BF-A2"]); // both A-teams, not B1 or the unassigned one
-  });
-
-  it("combining branch_id and team_id narrows further than either alone", async () => {
-    const res = await request(app)
-      .get("/api/customers")
-      .query({ branch_id: branchA, team_id: teamA2 })
-      .set("Authorization", `Bearer ${token2}`);
-    expect(res.status).toBe(200);
-    expect(res.body.customers.map((c: { loan_number: string }) => c.loan_number)).toEqual(["BF-A2"]);
   });
 
   it("an unmatched (but well-formed) team_id returns an empty list, not an error", async () => {

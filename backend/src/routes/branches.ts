@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { asyncHandler } from "../middleware/async-handler";
@@ -25,7 +26,7 @@ export async function assertBranchManager(
   agencyId: string,
   userId: string | null | undefined,
   excludeBranchId?: string,
-  client?: any
+  client?: Pick<PoolClient, "query">
 ): Promise<void> {
   if (!userId) return;
   const db = client ?? pool;

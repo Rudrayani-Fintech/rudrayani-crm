@@ -68,10 +68,13 @@ class TodayScreen extends ConsumerStatefulWidget {
   ConsumerState<TodayScreen> createState() => _TodayScreenState();
 }
 
-class _TodayScreenState extends ConsumerState<TodayScreen> {
+class _TodayScreenState extends ConsumerState<TodayScreen> with WidgetsBindingObserver {
   final _searchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   Timer? _debounce;
+  // Re-syncs the assigned list while the screen is open, so a manager's
+  // new allocation reaches the agent without a manual pull-to-refresh.
+  Timer? _autoRefreshTimer;
 
   // Same branch/bucket-filter hydration gate WorklistScreen used (see its
   // comment for the full race explanation) -- carried over unchanged since
@@ -84,6 +87,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) => _syncAssignments());
     _scrollCtrl.addListener(_onScroll);
     final userId = ref.read(authProvider).user?['id'] as String?;
     if (userId != null) _hydrateFilters(userId);
@@ -123,8 +128,21 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     });
   }
 
+  void _syncAssignments() {
+    if (!mounted || !_filtersHydrated) return;
+    ref.read(todayWorklistProvider.notifier).refreshSilently();
+    ref.invalidate(worklistFilterOptionsProvider);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _syncAssignments();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _autoRefreshTimer?.cancel();
     _searchCtrl.dispose();
     _scrollCtrl.dispose();
     _debounce?.cancel();
@@ -188,6 +206,30 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 'Offline — showing your last saved worklist',
                 style: TextStyle(fontSize: 14, color: AppColors.warningStrong),
                 textAlign: TextAlign.center,
+              ),
+            ),
+          if (!state.loading && state.error == null && state.assignedTotal > state.total)
+            Container(
+              width: double.infinity,
+              color: AppColors.warningContainer,
+              padding: const EdgeInsets.only(left: 12, right: 4, top: 2, bottom: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${state.assignedTotal - state.total} of your ${state.assignedTotal} assigned customers are hidden by your search or filters',
+                      style: const TextStyle(fontSize: 14, color: AppColors.warningStrong),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      ref.read(todaySearchQueryProvider.notifier).state = '';
+                      _updateFilters(const WorklistFilterSelection());
+                    },
+                    child: const Text('Clear'),
+                  ),
+                ],
               ),
             ),
           Expanded(child: _buildScroll(state, filters, options, userName, cluster, isBranchManager, scope)),

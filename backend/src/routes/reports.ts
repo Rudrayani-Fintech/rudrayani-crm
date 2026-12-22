@@ -92,7 +92,6 @@ router.get(
       .parse(req.query);
 
     let agentIds: string[];
-    let agentNames: Map<string, string> | null = null;
 
     // Multi-agent browse mode: scope=team, explicit agent_ids/agent_type, or
     // browse=all (admin/ops browsing every agent they can see with no name/type filter --
@@ -105,7 +104,7 @@ router.get(
 
       const scope = await scopeFilter(req.user!);
       const clause = scope.param !== null ? scope.clause.replaceAll("$SCOPE", "$2") : "";
-      let params: unknown[] = scope.param !== null ? [req.user!.agency_id, scope.param] : [req.user!.agency_id];
+      const params: unknown[] = scope.param !== null ? [req.user!.agency_id, scope.param] : [req.user!.agency_id];
       let sql = `SELECT u.id, u.full_name FROM users u WHERE u.agency_id = $1 AND u.is_active = true ${clause}`;
 
       // Narrow by agent_type if provided
@@ -123,7 +122,6 @@ router.get(
 
       const { rows } = await pool.query<{ id: string; full_name: string }>(sql, params);
       agentIds = rows.map((r) => r.id);
-      agentNames = new Map(rows.map((r) => [r.id, r.full_name]));
 
       if (agentIds.length === 0) {
         return res.json({ agent_id: null, activity: [], total_count: 0 });
@@ -161,7 +159,7 @@ router.get(
       offset,
     });
 
-    const totalCount = (activity as any).total_count || 0;
+    const totalCount = activity.total_count || 0;
     res.json({
       agent_id: query.agent_id ?? null,
       activity,
@@ -218,7 +216,7 @@ router.get(
 
       const scope = await scopeFilter(req.user!);
       const clause = scope.param !== null ? scope.clause.replaceAll("$SCOPE", "$2") : "";
-      let params: unknown[] = scope.param !== null ? [req.user!.agency_id, scope.param] : [req.user!.agency_id];
+      const params: unknown[] = scope.param !== null ? [req.user!.agency_id, scope.param] : [req.user!.agency_id];
       let sql = `SELECT u.id FROM users u WHERE u.agency_id = $1 AND u.is_active = true ${clause}`;
 
       if (query.agent_type) {
@@ -275,7 +273,7 @@ router.get(
       search: query.search,
     });
 
-    const rowCount = (activity as any).total_count ?? activity.length;
+    const rowCount = activity.total_count ?? activity.length;
     if (rowCount > ROW_LIMIT) {
       return res.status(400).json({
         error: `Too many rows (${rowCount.toLocaleString()}) for one export — narrow your filters (date, branch, bucket, or agent) and try again.`,

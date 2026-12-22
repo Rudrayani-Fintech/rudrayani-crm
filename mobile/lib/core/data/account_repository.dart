@@ -109,7 +109,7 @@ class AccountRepository {
   /// paginated/search results simply aren't cached. A page-2+ or searched
   /// request offline surfaces its error normally rather than silently
   /// returning wrong/incomplete cached data for a query it never ran.
-  Future<({List<Account> items, int total})> fetchWorklistPage({
+  Future<({List<Account> items, int total, int assignedTotal})> fetchWorklistPage({
     required String scope,
     required WorklistFilterSelection filters,
     required int page,
@@ -141,7 +141,10 @@ class AccountRepository {
 
     final items = (data['customers'] as List).cast<Map<String, dynamic>>().map(Account.fromJson).toList();
     final total = (data['total'] as num?)?.toInt() ?? items.length;
-    return (items: items, total: total);
+    // Unfiltered count of everything assigned to this agent; older cached
+    // responses predate the field, so fall back to the filtered total.
+    final assignedTotal = (data['assigned_total'] as num?)?.toInt() ?? total;
+    return (items: items, total: total, assignedTotal: assignedTotal);
   }
 
   /// One assigned account by id (`GET /worklist/:id`) -- backs the detail

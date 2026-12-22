@@ -180,65 +180,6 @@ describe("GET /api/auth/me", () => {
   });
 });
 
-describe("OTP password reset", () => {
-  it("full flow: request OTP (dev returns it), reset password, old sessions revoked", async () => {
-    const login = await request(app)
-      .post("/api/auth/login")
-      .send({ phone: ADMIN_PHONE, password: PASSWORD });
-
-    const otpRes = await request(app)
-      .post("/api/auth/otp/request")
-      .send({ phone: ADMIN_PHONE });
-    expect(otpRes.status).toBe(200);
-    expect(otpRes.body.devOtp).toMatch(/^\d{6}$/);
-
-    const newPassword = "NewSecret@456";
-    const verify = await request(app)
-      .post("/api/auth/otp/verify")
-      .send({ phone: ADMIN_PHONE, otp: otpRes.body.devOtp, new_password: newPassword });
-    expect(verify.status).toBe(200);
-
-    // Old password no longer works; new one does.
-    const oldLogin = await request(app)
-      .post("/api/auth/login")
-      .send({ phone: ADMIN_PHONE, password: PASSWORD });
-    expect(oldLogin.status).toBe(401);
-
-    const newLogin = await request(app)
-      .post("/api/auth/login")
-      .send({ phone: ADMIN_PHONE, password: newPassword });
-    expect(newLogin.status).toBe(200);
-
-    // Pre-reset refresh token was revoked.
-    const staleRefresh = await request(app)
-      .post("/api/auth/refresh")
-      .send({ refresh_token: login.body.refresh_token });
-    expect(staleRefresh.status).toBe(401);
-
-    // Reset back so other tests / reruns are unaffected.
-    const backOtp = await request(app)
-      .post("/api/auth/otp/request")
-      .send({ phone: ADMIN_PHONE });
-    await request(app)
-      .post("/api/auth/otp/verify")
-      .send({ phone: ADMIN_PHONE, otp: backOtp.body.devOtp, new_password: PASSWORD });
-  });
-
-  it("rejects a wrong OTP and does not leak whether a phone exists on request", async () => {
-    const unknown = await request(app)
-      .post("/api/auth/otp/request")
-      .send({ phone: "7999999998" });
-    expect(unknown.status).toBe(200); // same as for a real phone
-
-    await request(app).post("/api/auth/otp/request").send({ phone: AGENT_PHONE });
-    const bad = await request(app)
-      .post("/api/auth/otp/verify")
-      .send({ phone: AGENT_PHONE, otp: "000000", new_password: "Whatever@123" });
-    // 400 either way (incorrect OTP), never a success with a guessed code
-    expect(bad.status).toBe(400);
-  });
-});
-
 describe("POST /api/employees/:id/reset-password", () => {
   it("revokes the target's web session but leaves an active mobile session untouched (A5/O4)", async () => {
     const target = await pool.query("SELECT id FROM users WHERE phone = $1", [

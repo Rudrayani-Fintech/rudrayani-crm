@@ -7,7 +7,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 class WorklistFilterSelection {
   final List<String> branches;
   final List<String> buckets;
-  const WorklistFilterSelection({this.branches = const [], this.buckets = const []});
+  final List<String> companies; // company ids
+  const WorklistFilterSelection({this.branches = const [], this.buckets = const [], this.companies = const []});
 }
 
 class WorklistFilterStore {
@@ -33,12 +34,14 @@ class WorklistFilterStore {
     final box = await _ensureOpen();
     final branches = box.get('${userId}_branches')?.split(_itemSep).where((s) => s.isNotEmpty).toList() ?? [];
     final buckets = box.get('${userId}_buckets')?.split(_itemSep).where((s) => s.isNotEmpty).toList() ?? [];
-    return WorklistFilterSelection(branches: branches, buckets: buckets);
+    final companies = box.get('${userId}_companies')?.split(_itemSep).where((s) => s.isNotEmpty).toList() ?? [];
+    return WorklistFilterSelection(branches: branches, buckets: buckets, companies: companies);
   }
 
   static Future<void> save(String userId, WorklistFilterSelection selection) async {
     final box = await _ensureOpen();
     await box.put('${userId}_branches', selection.branches.join(_itemSep));
     await box.put('${userId}_buckets', selection.buckets.join(_itemSep));
+    await box.put('${userId}_companies', selection.companies.join(_itemSep));
   }
 }

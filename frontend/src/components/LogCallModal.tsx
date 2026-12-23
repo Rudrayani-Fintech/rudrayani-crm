@@ -46,6 +46,15 @@ export default function LogCallModal({
   const codesForChannel = dispositionCodes.filter((c) => c.channel === channel);
   const code = dispositionCodes.find((c) => c.id === codeId);
 
+  // Grouped by category. Several codes share a result code and differ only in
+  // their remark wording, so the wording is part of the label (and searchable).
+  const groupedCodes = new Map<string, { value: string; label: string }[]>();
+  for (const c of codesForChannel) {
+    const group = c.category?.trim() || "Other";
+    const label = [c.result_code, c.description, c.remark_template].filter(Boolean).join(" — ");
+    groupedCodes.set(group, [...(groupedCodes.get(group) ?? []), { value: c.id, label }]);
+  }
+
   // Computed on every render (cheap, no async) so the Save button can be
   // disabled until the form is actually valid -- previously this exact
   // list of conditions only ran inside submit(), so an agent could click
@@ -156,20 +165,18 @@ export default function LogCallModal({
         {channel && (
           <div>
             <Typography.Text>
-              Result Code <Typography.Text type="danger">*</Typography.Text>
+              Trail Code <Typography.Text type="danger">*</Typography.Text>
             </Typography.Text>
             <Select
               style={{ width: "100%", marginTop: 4 }}
-              title="Choose a result code" placeholder="Choose a result code"
+              title="Choose a trail code" placeholder="Choose a trail code"
               showSearch
               optionFilterProp="label"
               value={codeId}
               onChange={setCodeId}
               notFoundContent={`No ${channel} codes configured`}
-              options={codesForChannel.map((c) => ({
-                value: c.id,
-                label: `${c.action_code}_${c.result_code ?? ""} — ${c.description}`,
-              }))}
+              options={Array.from(groupedCodes, ([label, options]) => ({ label, options }))}
+              optionRender={(o) => <span style={{ whiteSpace: "normal" }}>{o.label}</span>}
             />
           </div>
         )}

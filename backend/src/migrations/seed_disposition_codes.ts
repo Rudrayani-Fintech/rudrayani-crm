@@ -85,7 +85,7 @@ export async function seedDispositionCodesForAgency(
     if (cells.some((c) => c !== undefined && c !== null)) dataRows.push(cells);
   });
 
-  let inserted = 0;
+  const insertedIds: string[] = [];
   // Some rows carry only a remark: they are extra remark-template variants of the
   // disposition code above them (e.g. rows 3-10 are all "CB" call-back variants).
   // Forward-fill the parent's codes so every variant is preserved as its own row.
@@ -132,7 +132,8 @@ export async function seedDispositionCodesForAgency(
          ON CONFLICT (
            agency_id, action_code, COALESCE(result_code, ''), COALESCE(description, ''),
            COALESCE(remark_template, ''), channel
-         ) DO NOTHING`,
+         ) DO NOTHING
+         RETURNING id`,
         [
           agencyId,
           actionCode || null,
@@ -149,11 +150,37 @@ export async function seedDispositionCodesForAgency(
           needs.needs_name_relation,
         ],
       );
-      if ((result.rowCount ?? 0) > 0) inserted += 1;
+      if (result.rows[0]) insertedIds.push(result.rows[0].id as string);
     }
   }
 
-  return inserted;
+  // Migration 1789500000000 gave existing codes their follow-up cadence; codes
+  // inserted after it need the same defaults. Only this run's rows, so an
+  // admin's later edits are never overwritten.
+  await pool.query(
+    `UPDATE disposition_codes
+        SET followup_after_hours = CASE
+              WHEN category IN ('PICK UP', 'LEFT MESSAGE', 'RV') THEN 24
+              WHEN category IN ('NC', 'RNR') THEN 4
+              WHEN category = 'OUT OF STATION' THEN 168
+              WHEN category = 'REFUSE TO PAY' THEN 72
+              WHEN category = 'INABILITY TO PAY' THEN 360
+            END,
+            routes_to = CASE
+              WHEN category IN ('WRONG NUMBER', 'NEW MOBILE NUMBER') THEN 'data_correction'
+              WHEN category = 'FIELD REFERRAL' THEN 'field'
+              WHEN category IN ('ESCALATED CASE', 'LGL ( Legal Initiation)') THEN 'manager'
+              WHEN category = 'CLEARED FROM BANK' OR result_code = 'PAID' THEN 'closed'
+            END
+      WHERE id = ANY($1::uuid[])`,
+    [insertedIds],
+  );
+  await pool.query(
+    "UPDATE disposition_codes SET exits_agent_queue = true WHERE id = ANY($1::uuid[]) AND routes_to IS NOT NULL",
+    [insertedIds],
+  );
+
+  return insertedIds.length;
 }
 
 async function run(): Promise<void> {

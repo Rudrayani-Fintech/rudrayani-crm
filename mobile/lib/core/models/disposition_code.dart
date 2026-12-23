@@ -3,6 +3,8 @@ class DispositionCode {
   final String actionCode;
   final String resultCode;
   final String description;
+  // Several codes share a result code and differ only in this wording.
+  final String remarkTemplate;
   // FV (field visit) or OC (on-call) -- null for legacy/custom codes an
   // admin hasn't tagged yet; those are excluded from both channel lists in
   // the call-log picker until an admin assigns one (see DispositionsPage).
@@ -23,6 +25,7 @@ class DispositionCode {
     required this.actionCode,
     required this.resultCode,
     required this.description,
+    this.remarkTemplate = '',
     this.channel,
     this.category,
     required this.needsAmount,
@@ -39,6 +42,7 @@ class DispositionCode {
         resultCode: (j['result_code'] as String?) ?? '',
         description: (j['description'] as String?) ?? '',
         channel: j['channel'] as String?,
+        remarkTemplate: (j['remark_template'] as String?) ?? '',
         category: j['category'] as String?,
         needsAmount: j['needs_amount'] == true,
         needsDate: j['needs_date'] == true,

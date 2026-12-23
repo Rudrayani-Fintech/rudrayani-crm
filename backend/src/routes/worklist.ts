@@ -4,6 +4,7 @@ import { pool } from "../config/db";
 import { asyncHandler } from "../middleware/async-handler";
 import { authenticate, requirePermission } from "../middleware/authenticate";
 import { HttpError } from "../middleware/error-handler";
+import { contactsJson } from "../services/customer-contacts";
 import { agentBranchClamp, resolveBranchClamp } from "../services/scope";
 import { istMonthStart, istToday } from "../utils/ist";
 
@@ -67,11 +68,13 @@ router.get(
 
     if (q) {
       params.push(q);
-      conditions += ` AND (c.customer_name ILIKE '%' || $${params.length} || '%' OR c.loan_number ILIKE '%' || $${params.length} || '%')`;
+      const like = `'%' || $${params.length} || '%'`;
+      conditions += ` AND (c.customer_name ILIKE ${like} OR c.loan_number ILIKE ${like} OR c.mobile_number ILIKE ${like}
+        OR EXISTS (SELECT 1 FROM customer_contacts cc WHERE cc.customer_id = c.id AND cc.kind = 'mobile' AND cc.value ILIKE ${like}))`;
     }
     if (companyId) {
-      params.push(companyId);
-      conditions += ` AND c.company_id = $${params.length}`;
+      params.push(companyId.split(",").map((s) => s.trim()).filter(Boolean));
+      conditions += ` AND c.company_id::text = ANY($${params.length})`;
     }
     if (customerBranchParam) {
       const values = customerBranchParam.split(",").map((s) => s.trim()).filter(Boolean);
@@ -150,9 +153,10 @@ router.get(
 
     const { rows } = await pool.query(
       `SELECT c.id, c.loan_number, c.customer_name, c.mobile_number,
-              c.product, c.bucket, c.due_amount, c.pos, c.emi, c.custom_fields,
+              c.product, c.bucket, c.due_amount, c.pos, c.emi, c.tos, c.custom_fields,
               c.next_action_date, c.dpd, c.address,
               co.name AS company_name,
+              ${contactsJson("c")} AS contacts,
               COALESCE(b.name, NULLIF(TRIM(COALESCE(c.custom_fields->>'branch', c.custom_fields->>'Branch')), '')) AS branch_name,
               COALESCE(c.assigned_agent_id = $1, false) AS is_primary_for_me,
               COALESCE(c.assigned_field_agent_id = $1, false) AS is_field_agent_for_me,
@@ -264,18 +268,30 @@ router.get(
       conditions = `(c.assigned_agent_id = $${params.length} OR c.assigned_field_agent_id = $${params.length}) AND c.status = 'active'`;
     }
 
-    const { rows } = await pool.query<{ branch: string | null; bucket: string | null }>(
+    const { rows } = await pool.query<{
+      branch: string | null;
+      bucket: string | null;
+      company_id: string;
+      company_name: string;
+    }>(
       `SELECT DISTINCT
+              co.id AS company_id,
+              co.name AS company_name,
               COALESCE(b.name, NULLIF(TRIM(COALESCE(c.custom_fields->>'branch', c.custom_fields->>'Branch')), '')) AS branch,
               c.bucket
          FROM customers c
+         JOIN companies co ON co.id = c.company_id
          LEFT JOIN branches b ON b.id = c.branch_id
         WHERE ${conditions}`,
       params,
     );
     const branches = Array.from(new Set(rows.map((r) => r.branch).filter((v): v is string => !!v))).sort();
     const buckets = Array.from(new Set(rows.map((r) => r.bucket).filter((v): v is string => !!v))).sort();
-    res.json({ branches, buckets });
+    const companies = Array.from(new Map(rows.map((r) => [r.company_id, r.company_name])), ([id, name]) => ({
+      id,
+      name,
+    })).sort((a, b) => a.name.localeCompare(b.name));
+    res.json({ branches, buckets, companies });
   }),
 );
 
@@ -295,9 +311,10 @@ router.get(
 
     const { rows } = await pool.query(
       `SELECT c.id, c.loan_number, c.customer_name, c.mobile_number,
-              c.product, c.bucket, c.due_amount, c.pos, c.emi, c.custom_fields,
+              c.product, c.bucket, c.due_amount, c.pos, c.emi, c.tos, c.custom_fields,
               c.next_action_date, c.dpd, c.address,
               co.name AS company_name,
+              ${contactsJson("c")} AS contacts,
               COALESCE(b.name, NULLIF(TRIM(COALESCE(c.custom_fields->>'branch', c.custom_fields->>'Branch')), '')) AS branch_name,
               COALESCE(c.assigned_agent_id = $1, false) AS is_primary_for_me,
               COALESCE(c.assigned_field_agent_id = $1, false) AS is_field_agent_for_me,

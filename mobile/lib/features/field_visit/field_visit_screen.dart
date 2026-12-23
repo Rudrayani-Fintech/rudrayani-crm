@@ -11,12 +11,14 @@ import '../../core/utils/money.dart' as money;
 import '../../core/offline/disposition_usage_store.dart';
 import '../../core/offline/offline_queue.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui/amounts_strip.dart';
 import '../../core/ui/ui.dart';
 import '../../core/utils/friendly_error.dart';
 import '../../core/utils/messaging.dart';
 import '../today/today_provider.dart';
 import '../worklist/customer_detail_provider.dart';
 import '../worklist/worklist_provider.dart';
+import 'trail_code_field.dart';
 
 /// Result codes available to a field agent -- FV plus whatever codes were
 /// tagged FV during the X1 fix's OC/FV duplication (I3: "their code list is
@@ -175,7 +177,7 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
 
   void _selectCode(String id) {
     setState(() {
-      _selectedCodeId = _selectedCodeId == id ? null : id;
+      _selectedCodeId = id;
       _error = null;
       _confirmedExceedsDue = false;
     });
@@ -222,7 +224,8 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
 
   Future<void> _showReceiptSheet(String receiptNo, double amount) async {
     final customer = ref.read(customerByIdProvider(widget.customerId)).valueOrNull;
-    final mobileNumber = customer?.mobileNumber;
+    // A newly recorded number beats the lender's.
+    final mobileNumber = customer?.phones.firstOrNull;
     final hasPhone = mobileNumber != null && mobileNumber.isNotEmpty;
     if (!mounted) return;
     await showModalBottomSheet(
@@ -459,34 +462,7 @@ class _FieldVisitScreenState extends ConsumerState<FieldVisitScreen> {
                 if (groups.isEmpty) {
                   return const AppInlineErrorNote(message: 'No trail codes configured for field visits yet');
                 }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (selectedCode != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: _DispositionRow(
-                          code: selectedCode,
-                          selected: true,
-                          onTap: () => _selectCode(selectedCode.id),
-                        ),
-                      ),
-                    for (final group in groups) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.xs),
-                        child: Text(
-                          group.key,
-                          style: AppType.labelSm.copyWith(color: AppColors.textTertiary, letterSpacing: 0.4),
-                        ),
-                      ),
-                      AppChipGroup<String>(
-                        options: [for (final c in group.value) AppChipOption(value: c.id, label: c.display)],
-                        selected: _selectedCodeId == null ? {} : {_selectedCodeId!},
-                        onSelected: _selectCode,
-                      ),
-                    ],
-                  ],
-                );
+                return TrailCodeField(groups: groups, selected: selectedCode, onSelected: _selectCode);
               },
             ),
             const SizedBox(height: AppSpacing.md),
@@ -767,42 +743,28 @@ class _VisitBrief extends StatelessWidget {
         color: AppColors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppRadius.xl),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(customer.customerName, style: AppType.headlineSm),
-                    if ((customer.bucket ?? '').isNotEmpty) AppStatusChip.bucket(customer.bucket),
-                  ],
-                ),
-                Text(
-                  [
-                    if (customer.companyName.isNotEmpty) customer.companyName,
-                    customer.loanNumber,
-                  ].join(' · '),
-                  style: AppType.bodyMd.copyWith(color: AppColors.onSurfaceVariant),
-                ),
-              ],
-            ),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(customer.customerName, style: AppType.headlineSm),
+              if ((customer.bucket ?? '').isNotEmpty) AppStatusChip.bucket(customer.bucket),
+            ],
           ),
-          if (customer.dueAmount != null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text('Overdue', style: AppType.labelSm.copyWith(letterSpacing: 0)),
-                Text(
-                  money.rupees(customer.dueAmount),
-                  style: AppType.numeralMd.copyWith(color: AppColors.error),
-                ),
-              ],
-            ),
+          Text(
+            [
+              if (customer.companyName.isNotEmpty) customer.companyName,
+              customer.loanNumber,
+              if (customer.dueAmount != null) 'Due ${money.rupees(customer.dueAmount)}',
+            ].join(' · '),
+            style: AppType.bodyMd.copyWith(color: AppColors.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          AmountsStrip(emi: customer.emi, pos: customer.pos, tos: customer.tos),
         ],
       ),
     );
@@ -824,67 +786,6 @@ class _SoftCard extends StatelessWidget {
         boxShadow: const [AppShadows.card],
       ),
       child: child,
-    );
-  }
-}
-
-class _DispositionRow extends StatelessWidget {
-  final DispositionCode code;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _DispositionRow({required this.code, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.ptpContainer : AppColors.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(AppRadius.xl),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.tertiaryContainer : AppColors.surfaceContainer,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  selected ? Icons.event_available : Icons.radio_button_unchecked,
-                  size: 18,
-                  color: selected ? AppColors.onTertiaryContainer : AppColors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      code.display,
-                      style: selected ? AppType.labelLg.copyWith(color: AppColors.accent) : AppType.bodyMd,
-                    ),
-                    if (code.category != null)
-                      Text(
-                        code.category!,
-                        style: AppType.labelSm.copyWith(letterSpacing: 0, color: AppColors.onSurfaceVariant),
-                      ),
-                  ],
-                ),
-              ),
-              Icon(
-                selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                color: selected ? AppColors.accent : AppColors.outline,
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

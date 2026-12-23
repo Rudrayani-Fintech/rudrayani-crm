@@ -20,22 +20,32 @@ dayjs.extend(relativeTime);
 
 const FILTER_STORAGE_PREFIX = "rcrm_worklist_filters_";
 
-function loadPersistedFilters(userId: string | undefined): { branches: string[]; buckets: string[] } {
-  if (!userId) return { branches: [], buckets: [] };
+function loadPersistedFilters(userId: string | undefined): {
+  branches: string[];
+  buckets: string[];
+  companies: string[];
+} {
+  const none = { branches: [], buckets: [], companies: [] };
+  if (!userId) return none;
   try {
     const raw = localStorage.getItem(FILTER_STORAGE_PREFIX + userId);
-    if (!raw) return { branches: [], buckets: [] };
-    const parsed = JSON.parse(raw) as { branches?: string[]; buckets?: string[] };
-    return { branches: parsed.branches ?? [], buckets: parsed.buckets ?? [] };
+    if (!raw) return none;
+    const parsed = JSON.parse(raw) as { branches?: string[]; buckets?: string[]; companies?: string[] };
+    return { branches: parsed.branches ?? [], buckets: parsed.buckets ?? [], companies: parsed.companies ?? [] };
   } catch {
-    return { branches: [], buckets: [] };
+    return none;
   }
 }
 
-function savePersistedFilters(userId: string | undefined, branches: string[], buckets: string[]): void {
+function savePersistedFilters(
+  userId: string | undefined,
+  branches: string[],
+  buckets: string[],
+  companies: string[],
+): void {
   if (!userId) return;
   try {
-    localStorage.setItem(FILTER_STORAGE_PREFIX + userId, JSON.stringify({ branches, buckets }));
+    localStorage.setItem(FILTER_STORAGE_PREFIX + userId, JSON.stringify({ branches, buckets, companies }));
   } catch {
     // Private browsing / storage disabled -- filters still work for this session.
   }
@@ -130,9 +140,14 @@ export default function MyWorklistPage() {
   const [customers, setCustomers] = useState<WorklistCustomer[]>([]);
   const [reminders, setReminders] = useState<ReminderDue[]>([]);
   const [ptpsDue, setPtpsDue] = useState<PtpDue[]>([]);
-  const [filterOptions, setFilterOptions] = useState<{ branches: string[]; buckets: string[] }>({
+  const [filterOptions, setFilterOptions] = useState<{
+    branches: string[];
+    buckets: string[];
+    companies: { id: string; name: string }[];
+  }>({
     branches: [],
     buckets: [],
+    companies: [],
   });
   const [products, setProducts] = useState<{ raw_label: string; canonical_label: string }[]>([]);
 
@@ -146,6 +161,9 @@ export default function MyWorklistPage() {
   // the unfiltered list depending on effect ordering).
   const [filterCustomerBranches, setFilterCustomerBranches] = useState<string[]>(
     () => loadPersistedFilters(user?.id).branches,
+  );
+  const [filterCompanies, setFilterCompanies] = useState<string[]>(
+    () => loadPersistedFilters(user?.id).companies,
   );
   const [filterProduct, setFilterProduct] = useState<string | undefined>();
   const [filterBuckets, setFilterBuckets] = useState<string[]>(() => loadPersistedFilters(user?.id).buckets);
@@ -216,6 +234,7 @@ export default function MyWorklistPage() {
       if (search) params.q = search;
       if (filterCustomerBranches.length > 0) params.customer_branch = filterCustomerBranches.join(",");
       if (filterProduct) params.product = filterProduct;
+      if (filterCompanies.length > 0) params.company_id = filterCompanies.join(",");
       if (filterBuckets.length > 0) params.bucket = filterBuckets.join(",");
       if (isBranchManager && scope === "team") params.scope = "team";
 
@@ -234,7 +253,7 @@ export default function MyWorklistPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [page, search, filterCustomerBranches, filterProduct, filterBuckets, isBranchManager, scope]);
+  }, [page, search, filterCustomerBranches, filterCompanies, filterProduct, filterBuckets, isBranchManager, scope]);
 
   // A changed search/filter/scope invalidates whatever page was showing --
   // without this, changing a filter while on page 3 would request page 3 of
@@ -242,7 +261,7 @@ export default function MyWorklistPage() {
   // page 1 the way a filter change should read.
   useEffect(() => {
     setPage(1);
-  }, [search, filterCustomerBranches, filterProduct, filterBuckets, scope]);
+  }, [search, filterCustomerBranches, filterCompanies, filterProduct, filterBuckets, scope]);
 
   useEffect(() => {
     api.get("/dispositions").then((res) => setDispositionCodes(res.data.disposition_codes)).catch((err) => message.error(errorMessage(err)));
@@ -253,7 +272,7 @@ export default function MyWorklistPage() {
     const params = isBranchManager && scope === "team" ? { scope: "team" } : undefined;
     api
       .get("/worklist/filter-options", { params })
-      .then((res) => setFilterOptions({ branches: res.data.branches, buckets: res.data.buckets }))
+      .then((res) => setFilterOptions(res.data))
       .catch((err) => message.error(errorMessage(err)));
   }, [isBranchManager, scope]);
 
@@ -271,7 +290,7 @@ export default function MyWorklistPage() {
       const params = isBranchManager && scope === "team" ? { scope: "team" } : undefined;
       api
         .get("/worklist/filter-options", { params })
-        .then((res) => setFilterOptions({ branches: res.data.branches, buckets: res.data.buckets }))
+        .then((res) => setFilterOptions(res.data))
         .catch(() => undefined);
     };
     const timer = window.setInterval(sync, 60_000);
@@ -290,8 +309,9 @@ export default function MyWorklistPage() {
     setSearchBoxKey((k) => k + 1);
     setFilterCustomerBranches([]);
     setFilterBuckets([]);
+    setFilterCompanies([]);
     setFilterProduct(undefined);
-    savePersistedFilters(user?.id, [], []);
+    savePersistedFilters(user?.id, [], [], []);
   };
 
   // Bug fix (found during Phase 14): this Collapse used to open via
@@ -358,13 +378,25 @@ export default function MyWorklistPage() {
       <div style={{ marginTop: 16, display: "flex", gap: 12, flexWrap: "wrap" }}>
         <Input.Search
           key={searchBoxKey}
-          // The backend's /worklist ?q= already ILIKEs both customer_name
-          // and loan_number (worklist.ts) -- the placeholder just hadn't
-          // caught up, so agents didn't know loan-number search worked.
-          placeholder="Search name or loan number..."
+          placeholder="Search name, loan or mobile..."
           allowClear
           onSearch={(v) => setSearch(v)}
           style={{ width: 240 }}
+        />
+        <Select
+          mode="multiple"
+          title="All companies" placeholder="All companies"
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          style={{ width: 220 }}
+          value={filterCompanies}
+          onChange={(v) => {
+            setFilterCompanies(v);
+            savePersistedFilters(user?.id, filterCustomerBranches, filterBuckets, v);
+          }}
+          options={filterOptions.companies.map((c) => ({ value: c.id, label: c.name }))}
+          maxTagCount="responsive"
         />
         <Select
           mode="multiple"
@@ -375,7 +407,7 @@ export default function MyWorklistPage() {
           value={filterCustomerBranches}
           onChange={(v) => {
             setFilterCustomerBranches(v);
-            savePersistedFilters(user?.id, v, filterBuckets);
+            savePersistedFilters(user?.id, v, filterBuckets, filterCompanies);
           }}
           options={filterOptions.branches.map((b) => ({ value: b, label: b }))}
           maxTagCount="responsive"
@@ -399,7 +431,7 @@ export default function MyWorklistPage() {
           value={filterBuckets}
           onChange={(v) => {
             setFilterBuckets(v);
-            savePersistedFilters(user?.id, filterCustomerBranches, v);
+            savePersistedFilters(user?.id, filterCustomerBranches, v, filterCompanies);
           }}
           options={filterOptions.buckets.map((b) => ({ value: b, label: b }))}
           maxTagCount="responsive"
@@ -595,7 +627,7 @@ export default function MyWorklistPage() {
               : {}),
           },
         })}
-        scroll={{ x: scope === "team" ? 1840 : 1700 }}
+        scroll={{ x: scope === "team" ? 2080 : 1940 }}
         columns={[
           {
             title: "Loan No",
@@ -644,6 +676,13 @@ export default function MyWorklistPage() {
             align: "right" as const,
             render: (v: string | null) => <span className="money">{fmtAmount(v)}</span>,
           },
+          ...(["pos", "tos"] as const).map((key) => ({
+            title: key.toUpperCase(),
+            dataIndex: key,
+            width: 120,
+            align: "right" as const,
+            render: (v: string | null) => <span className="money">{fmtAmount(v)}</span>,
+          })),
           {
             title: "Last Activity",
             width: 220,

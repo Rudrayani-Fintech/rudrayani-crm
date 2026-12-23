@@ -27,6 +27,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { rupees as fmtAmount } from "../utils/money";
+import type { CustomerContact } from "../types";
+import ContactsSection from "./ContactsSection";
 import EditRemarkModal, { canDirectEditRecord } from "./EditRemarkModal";
 import PtpFormModal, { type PtpRecord } from "./PtpFormModal";
 import ReportCorrectionModal, { type CorrectableRecordType } from "./ReportCorrectionModal";
@@ -52,6 +54,7 @@ interface CustomerDetail {
     bucket: string | null;
     due_amount: string | null;
     pos: string | null;
+    tos: string | null;
     emi: string | null;
     due_date: string | null;
     // Phase 5 (N1, N2): lender-sourced, read-only -- correcting it goes
@@ -64,6 +67,7 @@ interface CustomerDetail {
     created_at: string;
   };
   company_name: string;
+  contacts: CustomerContact[];
   detail_fields: string[];
   field_catalog: { field_key: string; label: string; is_required: boolean }[];
   trail: {
@@ -299,6 +303,7 @@ export default function CustomerDetailDrawer({
               <Descriptions.Item label={fieldLabel("EMI", "emi")}>
                 {fmtAmount(detail.customer.emi)}
               </Descriptions.Item>
+              <Descriptions.Item label="TOS">{fmtAmount(detail.customer.tos)}</Descriptions.Item>
               <Descriptions.Item label={fieldLabel("EMI Due Date", "emi_due_date")}>
                 {detail.customer.due_date ? dayjs(detail.customer.due_date).format("DD MMM YYYY") : "-"}
               </Descriptions.Item>
@@ -307,13 +312,17 @@ export default function CustomerDetailDrawer({
                   ? Math.max(dayjs().diff(dayjs(detail.customer.due_date), "day"), 0)
                   : "-"}
               </Descriptions.Item>
-              {Object.entries(detail.customer.custom_fields).map(([field, value]) => (
+              {Object.entries(detail.customer.custom_fields)
+                .filter(([field]) => field.toLowerCase() !== "tos")
+                .map(([field, value]) => (
                 <Descriptions.Item key={field} label={fieldLabel(field, field)}>
                   {orDash(value)}
                 </Descriptions.Item>
               ))}
             </Descriptions>
           </div>
+
+          <ContactsSection customerId={detail.customer.id} contacts={detail.contacts} onChanged={loadDetail} />
 
           <div>
             <Typography.Title level={5}>Trail History</Typography.Title>

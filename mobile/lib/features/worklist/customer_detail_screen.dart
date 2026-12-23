@@ -5,6 +5,9 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/models/customer.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui/amounts_strip.dart';
+import '../../core/utils/pick_value.dart';
+import 'contacts_section.dart';
 import '../../core/ui/ui.dart';
 import '../../core/utils/friendly_error.dart';
 import '../../core/utils/messaging.dart';
@@ -74,7 +77,9 @@ class _CustomerDetailBody extends ConsumerWidget {
   const _CustomerDetailBody({required this.customer});
 
   Future<void> _dial(BuildContext context) async {
-    final uri = Uri(scheme: 'tel', path: customer.mobileNumber);
+    final number = await pickValue(context, 'Call which number?', customer.phones);
+    if (number == null || !context.mounted) return;
+    final uri = Uri(scheme: 'tel', path: number);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
     } else {
@@ -90,13 +95,14 @@ class _CustomerDetailBody extends ConsumerWidget {
     // Phase 11 (§5.1): reads the real `customers.address` column (Phase 5)
     // now that it exists, instead of fuzzy-scanning custom_fields for a
     // column whose name merely looks address-like.
-    final address = customer.address?.trim();
-    if (address == null || address.isEmpty) {
+    if (customer.addresses.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No address on file for this customer')),
       );
       return;
     }
+    final address = await pickValue(context, 'Visit which address?', customer.addresses);
+    if (address == null) return;
     final uri = Uri.parse('geo:0,0?q=${Uri.encodeComponent(address)}');
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -127,9 +133,11 @@ class _CustomerDetailBody extends ConsumerWidget {
     } else {
       body = 'this is a reminder regarding your loan ${customer.loanNumber}. Please get in touch at your earliest convenience.';
     }
+    final number = await pickValue(context, 'Send to which number?', customer.phones);
+    if (number == null || !context.mounted) return;
     await shareMessage(
       context,
-      mobileNumber: customer.mobileNumber,
+      mobileNumber: number,
       viaWhatsApp: viaWhatsApp,
       message: '$greeting $body\nThank you — Rudrayani Fintech',
     );
@@ -174,7 +182,7 @@ class _CustomerDetailBody extends ConsumerWidget {
                   showReminderSheet(context, ref, customer: customer);
                 },
               ),
-              if (customer.mobileNumber.isNotEmpty)
+              if (customer.phones.isNotEmpty)
                 _SheetAction(
                   icon: Icons.sms_outlined,
                   label: 'Send reminder via SMS',
@@ -240,7 +248,7 @@ class _CustomerDetailBody extends ConsumerWidget {
                     customer: customer,
                     onRefresh: () => _refresh(ref),
                     onCall: () => _dial(context),
-                    onWhatsApp: customer.mobileNumber.isNotEmpty
+                    onWhatsApp: customer.phones.isNotEmpty
                         ? () => _sendPaymentReminder(context, true)
                         : null,
                     onPtp: () => showPtpFormSheet(context, ref, customerId: customer.id),
@@ -597,7 +605,7 @@ class _OverdueTile extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(_rupee(customer.dueAmount), style: AppType.numeralLg.copyWith(color: AppColors.primary)),
+              Text(_rupee(customer.dueAmount), style: AppType.titleMd.copyWith(color: AppColors.primary)),
               const Spacer(),
               if (customer.product != null)
                 Text(
@@ -606,47 +614,8 @@ class _OverdueTile extends StatelessWidget {
                 ),
             ],
           ),
-          if (customer.pos != null || customer.emi != null) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Container(
-              padding: const EdgeInsets.only(top: AppSpacing.sm),
-              decoration: const BoxDecoration(
-                border: Border(top: BorderSide(color: AppColors.border)),
-              ),
-              child: Row(
-                children: [
-                  if (customer.pos != null)
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          text: 'POS: ',
-                          style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
-                          children: [
-                            TextSpan(
-                              text: money.lakh(customer.pos),
-                              style: AppType.labelSm.copyWith(color: AppColors.onSurface, fontWeight: FontWeight.w700, letterSpacing: 0),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (customer.emi != null)
-                    Text.rich(
-                      TextSpan(
-                        text: 'EMI: ',
-                        style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
-                        children: [
-                          TextSpan(
-                            text: _rupee(customer.emi),
-                            style: AppType.labelSm.copyWith(color: AppColors.onSurface, fontWeight: FontWeight.w700, letterSpacing: 0),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+          const SizedBox(height: AppSpacing.sm),
+          AmountsStrip(emi: customer.emi, pos: customer.pos, tos: customer.tos),
         ],
       ),
     );
@@ -830,7 +799,7 @@ class _DossierCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (customer.mobileNumber.isNotEmpty) ...[
+                if (customer.phones.isNotEmpty) ...[
                   _RoundIcon(icon: Icons.call_outlined, onTap: onCall),
                   if (onWhatsApp != null) ...[
                     const SizedBox(width: AppSpacing.xs),
@@ -874,9 +843,11 @@ class _DossierCard extends StatelessWidget {
               ),
             ),
           ],
+          const SizedBox(height: AppSpacing.sm),
+          ContactsSection(customer: customer),
           if (customer.customFields.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
-            for (final e in customer.customFields.entries)
+            for (final e in customer.customFields.entries.where((e) => e.key.toLowerCase() != 'tos'))
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                 child: Row(

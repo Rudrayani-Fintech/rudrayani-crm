@@ -75,6 +75,19 @@ export default function DispositionsPage() {
     load();
   }, [load]);
 
+  const loadStandard = async () => {
+    setSaving(true);
+    try {
+      const res = await api.post("/dispositions/load-standard");
+      message.success(`${res.data.inserted} trail codes loaded`);
+      load();
+    } catch (err) {
+      message.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const openCreate = () => {
     form.resetFields();
     form.setFieldsValue({
@@ -179,6 +192,20 @@ export default function DispositionsPage() {
           )}
         </Space>
       </div>
+
+      {canManage && !loading && !loadError && codes.length === 0 && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="No trail codes yet, so agents cannot log calls or visits."
+          action={
+            <Button type="primary" loading={saving} onClick={loadStandard}>
+              Load standard trail codes
+            </Button>
+          }
+        />
+      )}
 
       {uncategorizedCount > 0 && (
         <Alert

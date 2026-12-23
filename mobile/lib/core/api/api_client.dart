@@ -48,6 +48,8 @@ class ApiClient {
     Map<String, dynamic>? query,
   }) => _dio.patch<T>(path, data: data, queryParameters: query);
 
+  Future<Response<T>> delete<T>(String path) => _dio.delete<T>(path);
+
   Future<Response<T>> postForm<T>(String path, FormData data) =>
       _dio.post<T>(path, data: data);
 }

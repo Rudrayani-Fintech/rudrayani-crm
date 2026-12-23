@@ -171,7 +171,18 @@ export interface Customer {
  * doesn't have, while omitting fields (status, assigned_agent_id, etc.)
  * that don't apply to a self-scoped worklist.
  */
+export interface CustomerContact {
+  id: string;
+  kind: "mobile" | "address";
+  value: string;
+  added_by: string;
+  added_by_name: string;
+  created_at: string;
+}
+
 export interface WorklistCustomer {
+  tos: string | null;
+  contacts: CustomerContact[];
   id: string;
   loan_number: string;
   customer_name: string;

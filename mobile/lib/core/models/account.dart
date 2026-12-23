@@ -1,4 +1,5 @@
 import '../utils/parser.dart';
+import 'customer_contact.dart';
 
 /// The one customer-entity shape (§7.1) -- replaces the worklist-payload
 /// `Customer` model and the untyped `Map<String, dynamic>` the old
@@ -21,6 +22,8 @@ class Account {
   final double? dueAmount;
   final double? pos;
   final double? emi;
+  final double? tos;
+  final List<CustomerContact> contacts;
   final int? dpd;
   final String? address;
   final Map<String, dynamic> customFields;
@@ -52,6 +55,8 @@ class Account {
     this.dueAmount,
     this.pos,
     this.emi,
+    this.tos,
+    this.contacts = const [],
     this.dpd,
     this.address,
     required this.customFields,
@@ -70,6 +75,18 @@ class Account {
     this.recalledAt,
   });
 
+  /// Numbers to try, newest agent-added first, then the lender's.
+  List<String> get phones => _values('mobile', mobileNumber);
+
+  /// Addresses to visit, newest agent-added first, then the lender's.
+  List<String> get addresses => _values('address', address);
+
+  List<String> _values(String kind, String? lender) => {
+        for (final c in contacts)
+          if (c.kind == kind) c.value,
+        if (lender != null && lender.trim().isNotEmpty) lender.trim(),
+      }.toList();
+
   /// Used by Phase 10's Today screen to optimistically grey/sink a row right
   /// after a visit is logged, without a full list reload (§10 acceptance:
   /// "greys the row and sinks it without a full reload").
@@ -83,6 +100,8 @@ class Account {
         dueAmount: dueAmount,
         pos: pos,
         emi: emi,
+        tos: tos,
+        contacts: contacts,
         dpd: dpd,
         address: address,
         customFields: customFields,
@@ -111,6 +130,11 @@ class Account {
         dueAmount: parseDouble(j['due_amount']),
         pos: parseDouble(j['pos']),
         emi: parseDouble(j['emi']),
+        tos: parseDouble(j['tos']),
+        contacts: [
+          for (final c in (j['contacts'] as List?) ?? const [])
+            CustomerContact.fromJson((c as Map).cast<String, dynamic>()),
+        ],
         dpd: (j['dpd'] as num?)?.toInt(),
         address: j['address'] as String?,
         customFields: (j['custom_fields'] as Map<String, dynamic>?) ?? {},

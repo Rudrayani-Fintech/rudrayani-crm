@@ -9,10 +9,12 @@ import '../../core/auth/auth_provider.dart';
 import '../../core/models/account.dart';
 import '../../core/offline/worklist_filter_store.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/ui/amounts_strip.dart';
 import '../../core/tracking/tracking_service.dart';
 import '../../core/ui/ui.dart';
 import '../../core/utils/friendly_error.dart';
 import '../../core/utils/money.dart' as money;
+import '../../core/utils/pick_value.dart';
 import '../reminders/today_section.dart';
 import '../worklist/worklist_provider.dart';
 import 'today_provider.dart';
@@ -241,7 +243,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> with WidgetsBindingOb
   Widget _buildScroll(
     TodayWorklistState state,
     WorklistFilterSelection filters,
-    AsyncValue<({List<String> branches, List<String> buckets})> options,
+    AsyncValue<({List<String> branches, List<String> buckets, List<({String id, String name})> companies})> options,
     String userName,
     String? cluster,
     bool isBranchManager,
@@ -294,22 +296,13 @@ class _TodayScreenState extends ConsumerState<TodayScreen> with WidgetsBindingOb
           ),
           SliverToBoxAdapter(
             child: options.when(
-              data: (opts) => _FilterPills(
+              data: (opts) => WorklistFilterPills(
                 branches: opts.branches,
                 buckets: opts.buckets,
+                companies: opts.companies,
                 filters: filters,
                 total: state.total,
-                onAll: () => _updateFilters(const WorklistFilterSelection()),
-                onToggleBranch: (b) {
-                  final next = List<String>.from(filters.branches);
-                  next.contains(b) ? next.remove(b) : next.add(b);
-                  _updateFilters(WorklistFilterSelection(branches: next, buckets: filters.buckets));
-                },
-                onToggleBucket: (b) {
-                  final next = List<String>.from(filters.buckets);
-                  next.contains(b) ? next.remove(b) : next.add(b);
-                  _updateFilters(WorklistFilterSelection(branches: filters.branches, buckets: next));
-                },
+                onChanged: _updateFilters,
               ),
               loading: () => const SizedBox.shrink(),
               error: (_, _) => const SizedBox.shrink(),
@@ -342,7 +335,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> with WidgetsBindingOb
       ];
     }
     if (state.items.isEmpty) {
-      final hasFilter = filters.branches.isNotEmpty || filters.buckets.isNotEmpty;
+      final hasFilter =
+          filters.branches.isNotEmpty || filters.buckets.isNotEmpty || filters.companies.isNotEmpty;
       return [
         SliverFillRemaining(
           hasScrollBody: false,
@@ -575,29 +569,67 @@ class _SearchField extends StatelessWidget {
   }
 }
 
-class _FilterPills extends StatelessWidget {
+class WorklistFilterPills extends StatelessWidget {
   final List<String> branches;
   final List<String> buckets;
+  final List<({String id, String name})> companies;
   final WorklistFilterSelection filters;
   final int total;
-  final VoidCallback onAll;
-  final ValueChanged<String> onToggleBranch;
-  final ValueChanged<String> onToggleBucket;
+  final ValueChanged<WorklistFilterSelection> onChanged;
 
-  const _FilterPills({
+  const WorklistFilterPills({
+    super.key,
     required this.branches,
     required this.buckets,
+    required this.companies,
     required this.filters,
     required this.total,
-    required this.onAll,
-    required this.onToggleBranch,
-    required this.onToggleBucket,
+    required this.onChanged,
   });
+
+  WorklistFilterSelection _with({List<String>? branches, List<String>? buckets, List<String>? companies}) =>
+      WorklistFilterSelection(
+        branches: branches ?? filters.branches,
+        buckets: buckets ?? filters.buckets,
+        companies: companies ?? filters.companies,
+      );
+
+  /// A dropdown pill: opens a tick list for one dimension.
+  Widget _menu(
+    BuildContext context,
+    String title,
+    IconData icon,
+    List<({String id, String name})> items,
+    List<String> selected,
+    ValueChanged<List<String>> onDone,
+  ) {
+    return _Pill(
+      selected: selected.isNotEmpty,
+      onTap: () async {
+        final next = await showModalBottomSheet<List<String>>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (_) => _FilterSheet(title: title, items: items, selected: selected),
+        );
+        if (next != null) onDone(next);
+      },
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16),
+          const SizedBox(width: 4),
+          Text(selected.isEmpty ? title : '$title (${selected.length})'),
+          const Icon(Icons.arrow_drop_down, size: 18),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (branches.isEmpty && buckets.isEmpty) return const SizedBox.shrink();
-    final allSelected = filters.branches.isEmpty && filters.buckets.isEmpty;
+    if (branches.isEmpty && buckets.isEmpty && companies.isEmpty) return const SizedBox.shrink();
+    final allSelected = filters.branches.isEmpty && filters.buckets.isEmpty && filters.companies.isEmpty;
 
     return SizedBox(
       height: 52,
@@ -607,36 +639,28 @@ class _FilterPills extends StatelessWidget {
         children: [
           _Pill(
             selected: allSelected,
-            onTap: onAll,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('All'),
-                if (total > 0) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: allSelected ? AppColors.primaryContainer : AppColors.surfaceContainer,
-                      borderRadius: BorderRadius.circular(AppRadius.full),
-                    ),
-                    child: Text(
-                      '$total',
-                      style: AppType.labelSm.copyWith(
-                        color: allSelected ? AppColors.onPrimaryContainer : AppColors.onSurfaceVariant,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            onTap: () => onChanged(const WorklistFilterSelection()),
+            child: Text(total > 0 ? 'All  $total' : 'All'),
           ),
+          if (companies.isNotEmpty) ...[
+            const SizedBox(width: AppSpacing.sm),
+            _menu(context, 'Company', Icons.business_outlined, companies, filters.companies,
+                (v) => onChanged(_with(companies: v))),
+          ],
+          if (branches.isNotEmpty) ...[
+            const SizedBox(width: AppSpacing.sm),
+            _menu(context, 'Branch', Icons.near_me, [for (final b in branches) (id: b, name: b)], filters.branches,
+                (v) => onChanged(_with(branches: v))),
+          ],
           for (final bucket in buckets) ...[
             const SizedBox(width: AppSpacing.sm),
             _Pill(
               selected: filters.buckets.contains(bucket),
-              onTap: () => onToggleBucket(bucket),
+              onTap: () {
+                final next = List<String>.from(filters.buckets);
+                next.contains(bucket) ? next.remove(bucket) : next.add(bucket);
+                onChanged(_with(buckets: next));
+              },
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -651,23 +675,58 @@ class _FilterPills extends StatelessWidget {
               ),
             ),
           ],
-          for (final branch in branches) ...[
-            const SizedBox(width: AppSpacing.sm),
-            _Pill(
-              selected: filters.branches.contains(branch),
-              onTap: () => onToggleBranch(branch),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.near_me, size: 16),
-                  const SizedBox(width: 4),
-                  Text(branch),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
+    );
+  }
+}
+
+class _FilterSheet extends StatefulWidget {
+  final String title;
+  final List<({String id, String name})> items;
+  final List<String> selected;
+  const _FilterSheet({required this.title, required this.items, required this.selected});
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late final Set<String> _picked = widget.selected.toSet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ListTile(
+          title: Text(widget.title, style: AppType.headlineSm),
+          trailing: TextButton(onPressed: () => setState(_picked.clear), child: const Text('Clear')),
+        ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final item in widget.items)
+                CheckboxListTile(
+                  title: Text(item.name),
+                  value: _picked.contains(item.id),
+                  onChanged: (on) => setState(() => on == true ? _picked.add(item.id) : _picked.remove(item.id)),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => Navigator.pop(context, _picked.toList()),
+              child: const Text('Apply'),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -716,7 +775,9 @@ class _TodayRow extends StatelessWidget {
   const _TodayRow({required this.account});
 
   Future<void> _dial(BuildContext context) async {
-    final uri = Uri(scheme: 'tel', path: account.mobileNumber);
+    final number = await pickValue(context, 'Call which number?', account.phones);
+    if (number == null || !context.mounted) return;
+    final uri = Uri(scheme: 'tel', path: number);
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
     } else if (context.mounted) {
@@ -725,13 +786,14 @@ class _TodayRow extends StatelessWidget {
   }
 
   Future<void> _navigate(BuildContext context) async {
-    final address = account.address?.trim();
-    if (address == null || address.isEmpty) {
+    if (account.addresses.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('No address on file for this customer')),
       );
       return;
     }
+    final address = await pickValue(context, 'Visit which address?', account.addresses);
+    if (address == null) return;
     final uri = Uri.parse('geo:0,0?q=${Uri.encodeComponent(address)}');
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -834,16 +896,16 @@ class _TodayRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   if (account.dueAmount != null)
-                    Text(money.rupees(account.dueAmount), style: AppType.numeralLg),
-                  if (account.pos != null)
                     Text(
-                      'POS: ${money.lakh(account.pos)}',
-                      style: AppType.labelSm.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
+                      'Due ${money.rupees(account.dueAmount)}',
+                      style: AppType.labelMd.copyWith(color: AppColors.onSurfaceVariant, letterSpacing: 0),
                     ),
                 ],
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.md),
+          AmountsStrip(emi: account.emi, pos: account.pos, tos: account.tos),
           if (_ptpDueToday) ...[
             const SizedBox(height: AppSpacing.md),
             _PtpBanner(account: account),
@@ -878,7 +940,7 @@ class _TodayRow extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           Row(
             children: [
-              if (account.mobileNumber.isNotEmpty)
+              if (account.phones.isNotEmpty)
                 Expanded(
                   child: _CardAction(
                     icon: Icons.call_outlined,
@@ -886,7 +948,7 @@ class _TodayRow extends StatelessWidget {
                     onTap: () => _dial(context),
                   ),
                 ),
-              if (account.mobileNumber.isNotEmpty) const SizedBox(width: AppSpacing.sm),
+              if (account.phones.isNotEmpty) const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: _CardAction(
                   icon: Icons.directions_outlined,
@@ -1015,6 +1077,8 @@ class _TodayRow extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: AppSpacing.md),
+              AmountsStrip(emi: account.emi, pos: account.pos, tos: account.tos),
               if (_collected) ...[
                 const SizedBox(height: AppSpacing.md),
                 Container(

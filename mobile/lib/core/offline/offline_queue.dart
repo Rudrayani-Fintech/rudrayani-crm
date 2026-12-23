@@ -23,7 +23,7 @@ const int maxAutoRetries = 8;
 class QueuedAction {
   final String clientKey;
   final String
-  type; // 'call_log' | 'payment' | 'field_visit' | 'reminder' | 'attachment' | 'punch_in'
+  type; // 'call_log' | 'payment' | 'field_visit' | 'reminder' | 'attachment' | 'punch_in' | 'contact'
   final Map<String, dynamic> payload;
   final String? photoPath; // durable copy for queued payments/visits
   final DateTime createdAt;
@@ -240,6 +240,11 @@ class OfflineQueueNotifier extends StateNotifier<OfflineQueueState> {
                 ),
             });
             await api.postForm('/attachments', form);
+          } else if (item.type == 'contact') {
+            await api.post(
+              '/customers/${item.payload['customer_id']}/contacts',
+              data: {'kind': item.payload['kind'], 'value': item.payload['value']},
+            );
           } else if (item.type == 'punch_in') {
             await api.post('/attendance/punch-in', data: item.payload);
           }

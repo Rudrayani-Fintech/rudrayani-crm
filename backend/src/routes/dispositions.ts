@@ -1,9 +1,11 @@
+import path from "node:path";
 import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { asyncHandler } from "../middleware/async-handler";
 import { authenticate, requirePermission } from "../middleware/authenticate";
 import { HttpError } from "../middleware/error-handler";
+import { seedDispositionCodesForAgency } from "../migrations/seed_disposition_codes";
 
 const router = Router();
 router.use(authenticate);
@@ -83,6 +85,23 @@ router.post(
       ],
     );
     res.status(201).json({ disposition_code: rows[0] });
+  }),
+);
+
+// The build only emits .js, so read the sheet from src/ (two levels up from
+// both src/routes and dist/routes).
+const STANDARD_SHEET = path.resolve(__dirname, "../../src/migrations/Trail_Codes.xlsx");
+
+router.post(
+  "/load-standard",
+  requirePermission("dispositions.manage"),
+  asyncHandler(async (req, res) => {
+    const existing = await pool.query("SELECT 1 FROM disposition_codes WHERE agency_id = $1 LIMIT 1", [
+      req.user!.agency_id,
+    ]);
+    if (existing.rows.length > 0) throw new HttpError(409, "Trail codes are already set up.");
+    const inserted = await seedDispositionCodesForAgency(req.user!.agency_id, STANDARD_SHEET);
+    res.status(201).json({ inserted });
   }),
 );
 

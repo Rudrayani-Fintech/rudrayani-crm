@@ -39,7 +39,7 @@ final worklistIsStaleProvider = StateProvider<bool>((ref) => false);
 String accountWorklistCacheKey(String scope, WorklistFilterSelection filters) {
   const itemSep = '';
   const groupSep = '';
-  final segments = [scope, filters.branches.join(itemSep), filters.buckets.join(itemSep)];
+  final segments = [scope, filters.branches.join(itemSep), filters.buckets.join(itemSep), filters.companies.join(itemSep)];
   return 'worklist_${segments.join(groupSep)}';
 }
 
@@ -86,6 +86,7 @@ class AccountRepository {
     if (scope == 'team') query['scope'] = 'team';
     if (filters.branches.isNotEmpty) query['customer_branch'] = filters.branches.join(',');
     if (filters.buckets.isNotEmpty) query['bucket'] = filters.buckets.join(',');
+    if (filters.companies.isNotEmpty) query['company_id'] = filters.companies.join(',');
     final cacheKey = accountWorklistCacheKey(scope, filters);
     final list = await _fetchWithCacheFallback(cacheKey, () async {
       final res = await _api.get<Map<String, dynamic>>(
@@ -120,6 +121,7 @@ class AccountRepository {
     if (scope == 'team') query['scope'] = 'team';
     if (filters.branches.isNotEmpty) query['customer_branch'] = filters.branches.join(',');
     if (filters.buckets.isNotEmpty) query['bucket'] = filters.buckets.join(',');
+    if (filters.companies.isNotEmpty) query['company_id'] = filters.companies.join(',');
     if (q.isNotEmpty) query['q'] = q;
 
     final cacheable = page == 1 && q.isEmpty;

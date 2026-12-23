@@ -11,6 +11,7 @@ const Map<String, String> _typeLabels = {
   'field_visit': 'Field visit',
   'reminder': 'Reminder',
   'attachment': 'Document',
+  'contact': 'New number/address',
 };
 
 /// Offline-queue state: how many actions are waiting to sync, and the last

@@ -22,7 +22,8 @@ final worklistFiltersProvider = StateProvider<WorklistFilterSelection>((ref) => 
 /// Options for the filter chips -- scoped to this agent's own allocated
 /// customers (web equivalent: GET /worklist/filter-options), not the
 /// agency-wide branch/bucket admin lists.
-final worklistFilterOptionsProvider = FutureProvider<({List<String> branches, List<String> buckets})>((ref) async {
+final worklistFilterOptionsProvider = FutureProvider<
+    ({List<String> branches, List<String> buckets, List<({String id, String name})> companies})>((ref) async {
   final api = ref.watch(apiClientProvider);
   final scope = ref.watch(worklistScopeProvider);
   final res = await api.get<Map<String, dynamic>>(
@@ -32,6 +33,10 @@ final worklistFilterOptionsProvider = FutureProvider<({List<String> branches, Li
   return (
     branches: (res.data!['branches'] as List).cast<String>(),
     buckets: (res.data!['buckets'] as List).cast<String>(),
+    companies: [
+      for (final c in (res.data!['companies'] as List?) ?? const [])
+        (id: (c as Map)['id'] as String, name: c['name'] as String),
+    ],
   );
 });
 

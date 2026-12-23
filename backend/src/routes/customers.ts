@@ -1,9 +1,10 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { pool } from "../config/db";
 import { asyncHandler } from "../middleware/async-handler";
 import { authenticate, requirePermission } from "../middleware/authenticate";
 import { HttpError } from "../middleware/error-handler";
+import { contactsJson, normalizeContact } from "../services/customer-contacts";
 import { resolveFieldCatalog } from "../services/field-config-service";
 import { capabilitiesHavePermission } from "../services/permission-service";
 import { customerBranchClamp, resolveBranchClamp } from "../services/scope";
@@ -11,6 +12,46 @@ import { capabilitiesOf } from "../types/user";
 
 const router = Router();
 router.use(authenticate, requirePermission("customers.view"));
+
+/** The customer, or 404 if this caller may not see them. */
+async function findVisibleCustomer(req: Request, id: string) {
+  // A branch_manager (holds customers.allocate) can only open customers in
+  // their own branch -- fold that into the lookup itself so an
+  // out-of-branch id 404s the same way an out-of-scope one already does
+  // for a plain agent, rather than fetching first and checking after.
+  const canSeeAnyCustomer = await capabilitiesHavePermission(
+    capabilitiesOf(req.user!),
+    "customers.allocate",
+  );
+  const clamp = canSeeAnyCustomer ? await resolveBranchClamp(req.user!) : null;
+  const params: unknown[] = [id, req.user!.agency_id];
+  const clampSql = customerBranchClamp(clamp, params);
+
+  const { rows: customerRows } = await pool.query(
+    `SELECT c.*, co.name AS company_name, co.id AS company_id_check,
+            ${contactsJson("c")} AS contacts,
+            ua.full_name AS assigned_agent_name,
+            uf.full_name AS assigned_field_agent_name
+       FROM customers c
+       JOIN companies co ON co.id = c.company_id
+       LEFT JOIN users ua ON ua.id = c.assigned_agent_id
+       LEFT JOIN users uf ON uf.id = c.assigned_field_agent_id
+      WHERE c.id = $1 AND co.agency_id = $2${clampSql}`,
+    params,
+  );
+  const customer = customerRows[0];
+  if (!customer) throw new HttpError(404, "Customer not found");
+
+  if (
+    !canSeeAnyCustomer &&
+    customer.assigned_agent_id !== req.user!.id &&
+    customer.assigned_field_agent_id !== req.user!.id
+  ) {
+    throw new HttpError(404, "Customer not found");
+  }
+
+  return { customer, canSeeAnyCustomer };
+}
 
 router.get(
   "/",
@@ -199,39 +240,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const id = z.string().uuid().parse(req.params.id);
 
-    // A branch_manager (holds customers.allocate) can only open customers in
-    // their own branch -- fold that into the lookup itself so an
-    // out-of-branch id 404s the same way an out-of-scope one already does
-    // for a plain agent, rather than fetching first and checking after.
-    const canSeeAnyCustomer = await capabilitiesHavePermission(
-      capabilitiesOf(req.user!),
-      "customers.allocate",
-    );
-    const clamp = canSeeAnyCustomer ? await resolveBranchClamp(req.user!) : null;
-    const params: unknown[] = [id, req.user!.agency_id];
-    const clampSql = customerBranchClamp(clamp, params);
-
-    const { rows: customerRows } = await pool.query(
-      `SELECT c.*, co.name AS company_name, co.id AS company_id_check,
-              ua.full_name AS assigned_agent_name,
-              uf.full_name AS assigned_field_agent_name
-         FROM customers c
-         JOIN companies co ON co.id = c.company_id
-         LEFT JOIN users ua ON ua.id = c.assigned_agent_id
-         LEFT JOIN users uf ON uf.id = c.assigned_field_agent_id
-        WHERE c.id = $1 AND co.agency_id = $2${clampSql}`,
-      params,
-    );
-    const customer = customerRows[0];
-    if (!customer) throw new HttpError(404, "Customer not found");
-
-    if (
-      !canSeeAnyCustomer &&
-      customer.assigned_agent_id !== req.user!.id &&
-      customer.assigned_field_agent_id !== req.user!.id
-    ) {
-      throw new HttpError(404, "Customer not found");
-    }
+    const { customer } = await findVisibleCustomer(req, id);
 
     const [
       detailFields,
@@ -336,7 +345,48 @@ router.get(
       snapshots: snapshots.rows,
       field_visits: fieldVisits.rows,
       attachments: attachments.rows,
+      contacts: customer.contacts,
     });
+  }),
+);
+
+// Agents record a changed number/address here. The lender's own
+// mobile_number/address are never touched.
+router.post(
+  "/:id/contacts",
+  asyncHandler(async (req, res) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const body = z.object({ kind: z.enum(["mobile", "address"]), value: z.string() }).parse(req.body);
+    const value = normalizeContact(body.kind, body.value);
+    await findVisibleCustomer(req, id);
+    // A retried offline add returns the row that already exists.
+    const { rows } = await pool.query(
+      `INSERT INTO customer_contacts (customer_id, kind, value, added_by)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (customer_id, kind, value) DO UPDATE SET value = EXCLUDED.value
+       RETURNING id, kind, value, added_by, created_at`,
+      [id, body.kind, value, req.user!.id],
+    );
+    res.status(201).json({ contact: rows[0] });
+  }),
+);
+
+router.delete(
+  "/:id/contacts/:contactId",
+  asyncHandler(async (req, res) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const contactId = z.string().uuid().parse(req.params.contactId);
+    const { canSeeAnyCustomer } = await findVisibleCustomer(req, id);
+    const { rows } = await pool.query(
+      "SELECT added_by FROM customer_contacts WHERE id = $1 AND customer_id = $2",
+      [contactId, id],
+    );
+    if (!rows[0]) throw new HttpError(404, "Contact not found");
+    if (!canSeeAnyCustomer && rows[0].added_by !== req.user!.id) {
+      throw new HttpError(403, "Only the person who added this, or a manager, can remove it.");
+    }
+    await pool.query("DELETE FROM customer_contacts WHERE id = $1", [contactId]);
+    res.status(204).end();
   }),
 );
 

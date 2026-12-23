@@ -289,7 +289,7 @@ export default function CustomersPage() {
           showTotal: (t) => `${t.toLocaleString()} customers`,
           onChange: (pg) => load(pg),
         }}
-        scroll={{ x: 1500 }}
+        scroll={{ x: 1620 }}
         columns={[
           {
             title: "Status",
@@ -304,6 +304,17 @@ export default function CustomersPage() {
             render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
           },
           { title: "Customer", dataIndex: "customer_name", ellipsis: true, width: 200 },
+          ...(["emi", "pos", "tos"] as const).map((key) => ({
+            title: key.toUpperCase(),
+            dataIndex: key,
+            width: 120,
+            align: "right" as const,
+            render: (v: string | null) => (
+              <Typography.Text strong className="money" style={{ fontSize: 16 }}>
+                {fmtAmount(v)}
+              </Typography.Text>
+            ),
+          })),
           { title: "Mobile", dataIndex: "mobile_number", width: 130, render: (v) => v ?? "—" },
           { title: "Company", dataIndex: "company_name", width: 150, ellipsis: true },
           { title: "Branch", dataIndex: "branch_name", width: 120, render: (v) => v ?? "—" },
@@ -327,22 +338,6 @@ export default function CustomersPage() {
             render: (v) => (
               <span className="money">{fmtAmount(v)}</span>
             ),
-          },
-          {
-            title: "POS",
-            dataIndex: "pos",
-            width: 130,
-            align: "right",
-            render: (v) => (
-              <span className="money">{fmtAmount(v)}</span>
-            ),
-          },
-          {
-            title: "EMI",
-            dataIndex: "emi",
-            width: 110,
-            align: "right",
-            render: (v) => <span className="money">{fmtAmount(v)}</span>,
           },
           {
             title: "Custom",

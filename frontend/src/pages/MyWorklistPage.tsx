@@ -636,6 +636,17 @@ export default function MyWorklistPage() {
             render: (v: string) => <Typography.Text code>{v}</Typography.Text>,
           },
           { title: "Customer", dataIndex: "customer_name", width: 160, ellipsis: true },
+          ...(["emi", "pos", "tos"] as const).map((key) => ({
+            title: key.toUpperCase(),
+            dataIndex: key,
+            width: 120,
+            align: "right" as const,
+            render: (v: string | null) => (
+              <Typography.Text strong className="money" style={{ fontSize: 16 }}>
+                {fmtAmount(v)}
+              </Typography.Text>
+            ),
+          })),
           { title: "Company", dataIndex: "company_name", width: 130, ellipsis: true },
           { title: "Branch", dataIndex: "branch_name", width: 110, render: (v) => v ?? "-" },
           ...(scope === "team"
@@ -669,20 +680,6 @@ export default function MyWorklistPage() {
             align: "right" as const,
             render: (v: string | null) => <span className="money">{fmtAmount(v)}</span>,
           },
-          {
-            title: "EMI",
-            dataIndex: "emi",
-            width: 120,
-            align: "right" as const,
-            render: (v: string | null) => <span className="money">{fmtAmount(v)}</span>,
-          },
-          ...(["pos", "tos"] as const).map((key) => ({
-            title: key.toUpperCase(),
-            dataIndex: key,
-            width: 120,
-            align: "right" as const,
-            render: (v: string | null) => <span className="money">{fmtAmount(v)}</span>,
-          })),
           {
             title: "Last Activity",
             width: 220,

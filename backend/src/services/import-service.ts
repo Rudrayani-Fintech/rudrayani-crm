@@ -254,10 +254,14 @@ export async function validateRows(
         }
       } else {
         (mapped as Record<string, unknown>)[field] = raw || null;
+        // Kept as text too: a branch name with no matching branch record would
+        // otherwise be dropped and never shown or filterable.
+        if (field === "customer_branch" && raw) mapped.custom_fields.branch = raw.trim();
       }
     }
     for (const column of unmappedColumns) {
-      if (record[column]) mapped.custom_fields[column] = record[column];
+      // A mapped field wins over a file column that happens to share its name.
+      if (record[column] && !(column in mapped.custom_fields)) mapped.custom_fields[column] = record[column];
     }
 
     for (const required of REQUIRED_FIELDS) {
@@ -544,13 +548,13 @@ async function resolveBranches(
   const { rows: branches } = await client.query(
     `SELECT b.id, b.name FROM branches b
        JOIN companies co ON co.agency_id = b.agency_id
-      WHERE co.id = $1 AND (b.name = ANY($2) OR b.id::text = ANY($2))`,
-    [companyId, branchNames],
+      WHERE co.id = $1 AND (lower(b.name) = ANY($2) OR b.id::text = ANY($2))`,
+    [companyId, branchNames.flatMap((n) => [n, n.trim().toLowerCase()])],
   );
-  for (const b of branches) {
-    resolved.set(b.name as string, b.id as string);
-    // Also map by ID for flexibility
-    resolved.set(b.id as string, b.id as string);
+  for (const name of branchNames) {
+    // Also matches by ID for flexibility
+    const match = branches.find((b) => b.id === name || (b.name as string).toLowerCase() === name.trim().toLowerCase());
+    if (match) resolved.set(name, match.id as string);
   }
   return resolved;
 }

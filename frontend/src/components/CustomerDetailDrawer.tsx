@@ -1,10 +1,12 @@
 import {
   Button,
+  Card,
   Descriptions,
   Drawer,
   Empty,
   Space,
   Spin,
+  Statistic,
   Table,
   Tag,
   Timeline,
@@ -257,6 +259,18 @@ export default function CustomerDetailDrawer({
               </Typography.Text>
             )}
           </Space>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12 }}>
+            {(["emi", "pos", "tos"] as const).map((key) => (
+              <Card key={key} size="small">
+                <Statistic
+                  title={key.toUpperCase()}
+                  value={fmtAmount(detail.customer[key])}
+                  valueStyle={{ fontWeight: 700 }}
+                />
+              </Card>
+            ))}
+          </div>
 
           <div>
             <Typography.Title level={5}>Identity</Typography.Title>

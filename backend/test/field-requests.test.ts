@@ -3,6 +3,8 @@ import request from "supertest";
 import { createApp } from "../src/app";
 import { pool } from "../src/config/db";
 import { hashPassword } from "../src/services/auth-service";
+import { resolveFieldCatalog } from "../src/services/field-config-service";
+import { commitImport } from "../src/services/import-service";
 
 const app = createApp();
 const PASSWORD = "Secret@123";
@@ -160,5 +162,63 @@ describe("standard trail codes", () => {
     expect(by("category", "WRONG NUMBER")).toMatchObject({ exits_agent_queue: true, routes_to: "data_correction" });
     expect(by("result_code", "PAID")).toMatchObject({ exits_agent_queue: true, routes_to: "closed" });
     expect(codes.body.disposition_codes.filter((c: { channel: string }) => c.channel === "FV").length).toBeGreaterThan(30);
+  });
+});
+
+describe("columns mapped at import are what the screens show", () => {
+  it("offers TOS for mapping and shows every mapped amount and the branch", async () => {
+    const company = (
+      await pool.query("INSERT INTO companies (agency_id, name) VALUES ($1, 'FR Mapped') RETURNING id", [agencyId])
+    ).rows[0].id;
+    const branch = (
+      await pool.query("INSERT INTO branches (agency_id, name) VALUES ($1, 'Akola') RETURNING id", [agencyId])
+    ).rows[0].id;
+    expect((await resolveFieldCatalog(company)).find((f) => f.field_key === "tos")?.is_enabled).toBe(true);
+
+    const admin = (await pool.query("SELECT id FROM users WHERE phone = $1", [ADMIN])).rows[0].id;
+    const agent = (await pool.query("SELECT id FROM users WHERE phone = $1", [AGENT])).rows[0].id;
+    // Headers deliberately differ from field names; 'tos' is a decoy column the
+    // mapping must beat.
+    const columns = ["Loan", "Name", "Phone", "Prod", "Bkt", "Due", "Principal", "Instalment", "Date", "Agent", "Addr", "EMI Due", "tos", "District"];
+    const row = (loan: string, district: string) => ({
+      __excelRow: "2",
+      Loan: loan, Name: loan, Phone: "9000000009", Prod: "TW", Bkt: "1", Due: "100", Principal: "5000",
+      Instalment: "250", Date: "2026-12-01", Agent: AGENT, Addr: "12 MG Road", "EMI Due": "7,500", tos: "1", District: district,
+    });
+    const mapping = {
+      Loan: "loan_number", Name: "customer_name", Phone: "mobile_number", Prod: "product", Bkt: "bucket",
+      Due: "due_amount", Principal: "pos", Instalment: "emi", Date: "emi_due_date", Agent: "agent_phone",
+      Addr: "address", "EMI Due": "tos", District: "customer_branch",
+    };
+    await commitImport({
+      companyId: company, templateId: null, uploadedBy: admin, fileName: "m.xlsx",
+      sheet: { columns, rows: [row("MAP-1", " akola "), row("MAP-2", "Latur")] },
+      mapping,
+    });
+    await pool.query("UPDATE customers SET assigned_field_agent_id = $1 WHERE company_id = $2", [agent, company]);
+
+    const res = await request(app).get(`/api/worklist?company_id=${company}`).set(as(AGENT));
+    const byLoan = Object.fromEntries(res.body.customers.map((c: { loan_number: string }) => [c.loan_number, c]));
+    expect(Number(byLoan["MAP-1"].tos)).toBe(7500);
+    expect(Number(byLoan["MAP-1"].pos)).toBe(5000);
+    expect(Number(byLoan["MAP-1"].emi)).toBe(250);
+    expect(byLoan["MAP-1"].branch_name).toBe("Akola");
+    expect(byLoan["MAP-2"].branch_name).toBe("Latur");
+    const latur = await request(app).get(`/api/worklist?company_id=${company}&customer_branch=Latur`).set(as(AGENT));
+    expect(latur.body.total).toBe(1);
+    const list = await request(app).get(`/api/customers?company_id=${company}`).set(as(ADMIN));
+    const admins = Object.fromEntries(list.body.customers.map((c: { loan_number: string }) => [c.loan_number, c]));
+    expect(Number(admins["MAP-1"].tos)).toBe(7500);
+    expect(admins["MAP-2"].branch_name).toBe("Latur");
+
+    for (const table of ["allocation_logs", "customer_month_snapshots"]) {
+      await pool.query(`DELETE FROM ${table} WHERE customer_id IN (SELECT id FROM customers WHERE company_id = $1)`, [company]);
+    }
+    await pool.query("DELETE FROM customers WHERE company_id = $1", [company]);
+    await pool.query("DELETE FROM import_runs WHERE company_id = $1", [company]);
+    await pool.query("DELETE FROM buckets WHERE company_id = $1", [company]);
+    await pool.query("DELETE FROM products WHERE company_id = $1", [company]);
+    await pool.query("DELETE FROM companies WHERE id = $1", [company]);
+    await pool.query("DELETE FROM branches WHERE id = $1", [branch]);
   });
 });

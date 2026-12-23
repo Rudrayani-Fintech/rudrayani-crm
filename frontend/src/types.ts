@@ -152,6 +152,7 @@ export interface Customer {
   due_amount: string | null;
   pos: string | null;
   emi: string | null;
+  tos: string | null;
   status: "active" | "closed" | "recalled";
   assigned_agent_id: string | null;
   assigned_agent_name: string | null;

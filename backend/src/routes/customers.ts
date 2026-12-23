@@ -162,7 +162,7 @@ router.get(
 
     const { rows } = await pool.query(
       `SELECT c.id, c.loan_number, c.customer_name, c.mobile_number,
-              c.product, c.bucket, c.due_amount, c.pos, c.emi, c.status, c.recalled_at,
+              c.product, c.bucket, c.due_amount, c.pos, c.emi, c.tos, c.status, c.recalled_at,
               c.custom_fields, c.created_at, c.assigned_agent_id, c.assigned_field_agent_id, c.branch_id,
               a.full_name AS assigned_agent_name,
               f.full_name AS assigned_field_agent_name,
